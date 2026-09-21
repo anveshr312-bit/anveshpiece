@@ -1,0 +1,53 @@
+{
+  "name": "onepiece-portfolio",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "@react-three/drei": "^9.105.6",
+    "@react-three/fiber": "^8.16.1",
+    "@react-three/postprocessing": "^2.19.1",
+    "@tailwindcss/postcss": "^4.1.17",
+    "@types/three": "^0.181.0",
+    "@xenova/transformers": "^2.17.2",
+    "clsx": "^2.1.1",
+    "ffmpeg-static": "^5.3.0",
+    "framer-motion": "^12.38.0",
+    "gsap": "^3.15.0",
+    "jimp": "^1.6.1",
+    "jsdom": "^27.2.0",
+    "lucide-react": "^0.555.0",
+    "next": "14.2.33",
+    "ogl": "^1.0.11",
+    "openai": "^6.37.0",
+    "postprocessing": "^6.39.2",
+    "react": "^18",
+    "react-dom": "^18",
+    "sharp": "^0.34.5",
+    "tailwind-merge": "^3.4.0",
+    "three": "^0.164.0",
+    "three-stdlib": "^2.36.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.3.0",
+    "@gltf-transform/extensions": "^4.3.0",
+    "@gltf-transform/functions": "^4.3.0",
+    "@squoosh/lib": "^0.3.1",
+    "@types/node": "^20",
+    "@types/prop-types": "^15.7.15",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "draco3d": "^1.5.7",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.33",
+    "postcss": "^8",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5"
+  }
+}

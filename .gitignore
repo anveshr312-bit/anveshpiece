@@ -1,0 +1,70 @@
+# Dependencies
+node_modules/
+/.pnp
+.pnp.js
+
+# Next.js build output
+.next/
+out/
+dist/
+
+# TypeScript build info
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment variables
+.env
+.env*.local
+
+# Editor directories and files
+.vscode/
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.claude/
+.kilo/
+.chrome-debug/
+
+# IDE / Project scrap & tools
+architecture.html
+architecture.json
+calc_camera.js
+convert_sunny.js
+portfolio_details.txt
+vegapunk-setup.sh
+vegapunk/
+vegapunk-archive/
+poneglyph stone - ONE PIECE - 3d print/
+steam animation/
+tmp_frames/
+tmp-clevir/
+knowledge/
+references/
+kickbacks.vsix
+
+# Temporary media, recordings & unneeded large assets
+public/*.mp4
+public/*.zip
+public/mock files/
+public/water-ripple-effect/
+public/mohitvirli.github.io-master/
+public/oceanara-lost-in-high-seascapes/
+public/ChatGPT Image*
+public/OCEANARA_ANIME_TECHNICAL_REVIEW.md
+public/skypiea.html
+public/index (2).html
+public/fog.css
+public/models/sunny_raw/
+public/images/* - Copy.*
+public/images/skypiea.gif
+public/images/ChatGPT Image*
