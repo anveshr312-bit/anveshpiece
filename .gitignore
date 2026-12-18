@@ -49,14 +49,14 @@ calc_camera.js
 convert_sunny.js
 portfolio_details.txt
 vegapunk-setup.sh
-vegapunk/
-vegapunk-archive/
-poneglyph stone - ONE PIECE - 3d print/
-steam animation/
-tmp_frames/
-tmp-clevir/
-knowledge/
-references/
+/vegapunk/
+/vegapunk-archive/
+/poneglyph stone - ONE PIECE - 3d print/
+/steam animation/
+/tmp_frames/
+/tmp-clevir/
+/knowledge/
+/references/
 kickbacks.vsix
 
 # Temporary media, recordings & unneeded large assets

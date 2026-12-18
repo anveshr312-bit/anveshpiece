@@ -1,0 +1,68 @@
+/* Egghead Island Whimsical Animations */
+
+.float {
+  animation: eggheadFloat 6s ease-in-out infinite;
+}
+.floatDelayed {
+  animation: eggheadFloat 8s ease-in-out infinite 2s;
+}
+.floatFast {
+  animation: eggheadFloat 4s ease-in-out infinite 1s;
+}
+
+@keyframes eggheadFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-15px) rotate(2deg); }
+}
+
+.orbit {
+  animation: eggheadOrbit 20s linear infinite;
+}
+
+@keyframes eggheadOrbit {
+  from { transform: rotate(0deg) translateX(40px) rotate(0deg); }
+  to { transform: rotate(360deg) translateX(40px) rotate(-360deg); }
+}
+
+.spin {
+  animation: eggheadSpin 15s linear infinite;
+}
+
+@keyframes eggheadSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.pulseGlow {
+  animation: eggheadPulseGlow 3s ease-in-out infinite;
+}
+
+@keyframes eggheadPulseGlow {
+  0%, 100% { opacity: 0.6; filter: brightness(1); }
+  50% { opacity: 1; filter: brightness(1.5) drop-shadow(0 0 10px rgba(255,192,203,0.8)); }
+}
+
+.glitchText {
+  animation: eggheadGlitch 4s infinite;
+}
+
+@keyframes eggheadGlitch {
+  0%, 95% { transform: translate(0); opacity: 1; }
+  96% { transform: translate(-2px, 1px); opacity: 0.8; }
+  97% { transform: translate(2px, -1px); opacity: 0.9; }
+  98% { transform: translate(-1px, -2px); opacity: 0.5; }
+  99% { transform: translate(1px, 2px); opacity: 1; }
+  100% { transform: translate(0); opacity: 1; }
+}
+
+.scanline {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(255, 255, 255, 0.05) 3px,
+    rgba(255, 255, 255, 0.05) 4px
+  );
+  background-size: 100% 4px;
+}
+
