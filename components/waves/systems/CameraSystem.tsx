@@ -5,42 +5,28 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useInputSystem } from "./InputSystem";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
+import { getShipWorldTransform, getCameraWorldTransform } from "./WorldTrajectory";
+import { journeyManager, JourneyPhase } from "./JourneyManager";
 
-// ─── CAMERA CONSTANTS ────────────────────────────────────────────────────────
 const BASE_FOV = 25;
-const MAX_FOV = 65;
-const FOV_VELOCITY_SCALE = 40;
+const MAX_DYNAMIC_FOV = 65;
+const FOV_VELOCITY_SCALE = 36;
+const REF_ASPECT = 16 / 9;
 
-// ─── EASY TWEAKS: FINAL CAMERA RESTING POSITION ──────────────────────────────
-// To change how close the camera gets to the ocean at the end of the scroll,
-// simply increase FINAL_CAMERA_HEIGHT (e.g. from 4 to 12).
-// The look-at spline will automatically adjust to keep the horizon level!
-export const FINAL_CAMERA_HEIGHT = 100; 
+export const FINAL_CAMERA_HEIGHT = 100;
 export const FINAL_CAMERA_Z = -90;
-
-// To change how much ocean vs sky you see in the final shot (the tilt/pitch),
-// change this value. If the camera height is 40, making this 0 will force the 
-// camera to look sharply down at the ocean, filling the screen with water!
 export const FINAL_LOOK_AT_HEIGHT = 50;
-
-// This controls how incredibly high in the sky you are the exact moment the 
-// clouds part. You will descend from this height down to FINAL_CAMERA_HEIGHT.
 const BREAKTHROUGH_HEIGHT = 400;
 
-// Turbulence parameters
 const TURBULENCE_PHASES = new Set([WorldPhase.HIGH_ATMOSPHERE, WorldPhase.WHITEOUT]);
 const MAX_TURBULENCE = 0.08;
 
-// ─── SCROLL BUDGET ALLOCATION ────────────────────────────────────────────────
-// Maps scroll progress (0→1) to desired spline t (0→1).
-// This guarantees that at specific scroll percentages, we are exactly at specific
-// physical control points on the uniform splines.
 function scrollToDesiredT(scrollProgress: number): number {
   const segments = [
-    { scrollEnd: 0.15, tStart: 0.00, tEnd: 0.25 }, // SPACE
-    { scrollEnd: 0.35, tStart: 0.25, tEnd: 0.50 }, // ATMO -> WHITEOUT
-    { scrollEnd: 0.40, tStart: 0.50, tEnd: 0.60 }, // BREAKTHROUGH
-    { scrollEnd: 1.00, tStart: 0.60, tEnd: 1.00 }, // OCEAN APPROACH
+    { scrollEnd: 0.15, tStart: 0.0, tEnd: 0.25 },
+    { scrollEnd: 0.35, tStart: 0.25, tEnd: 0.5 },
+    { scrollEnd: 0.4, tStart: 0.5, tEnd: 0.6 },
+    { scrollEnd: 1.0, tStart: 0.6, tEnd: 1.0 },
   ];
 
   let prevScrollEnd = 0;
@@ -55,67 +41,96 @@ function scrollToDesiredT(scrollProgress: number): number {
   return 1;
 }
 
-// ─── SPLINE DEFINITIONS ─────────────────────────────────────────────────────
-// We split the cinematic into two completely separate splines.
-// This prevents the massive 400-unit ocean drop from "pulling" on the camera
-// during the Earth approach (which causes the Earth to shrink).
-
 function createSpaceCameraSpline(): THREE.CatmullRomCurve3 {
-  return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 15, 120),    // t=0.0 Space start
-    new THREE.Vector3(0, 12, 60),     // t=0.5 Approach
-    new THREE.Vector3(0, 7.3, 0),     // t=1.0 Plunging exactly into the clouds
-  ], false, "catmullrom", 0.5);
+  return new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, 15, 120),
+      new THREE.Vector3(0, 12, 60),
+      new THREE.Vector3(0, 7.3, 0),
+    ],
+    false,
+    "catmullrom",
+    0.5
+  );
 }
 
 function createOceanCameraSpline(): THREE.CatmullRomCurve3 {
-  return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, BREAKTHROUGH_HEIGHT, 0), // t=0.0 Emerging high above ocean
-    new THREE.Vector3(0, THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.7), FINAL_CAMERA_Z / 2), // t=0.5 Drone approach
-    new THREE.Vector3(0, FINAL_CAMERA_HEIGHT, FINAL_CAMERA_Z), // t=1.0 Final rest
-  ], false, "catmullrom", 0.5);
+  return new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, BREAKTHROUGH_HEIGHT, 0),
+      new THREE.Vector3(
+        0,
+        THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.7),
+        FINAL_CAMERA_Z / 2
+      ),
+      new THREE.Vector3(0, FINAL_CAMERA_HEIGHT, FINAL_CAMERA_Z),
+    ],
+    false,
+    "catmullrom",
+    0.5
+  );
 }
 
 function createSpaceLookAtSpline(): THREE.CatmullRomCurve3 {
-  return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0),       // t=0.0 Looking at globe
-    new THREE.Vector3(0, 0, 0),       // t=0.5 Looking at globe
-    new THREE.Vector3(0, -20, -10),   // t=1.0 Looking straight down into clouds
-  ], false, "catmullrom", 0.5);
+  return new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -20, -10),
+    ],
+    false,
+    "catmullrom",
+    0.5
+  );
 }
 
 function createOceanLookAtSpline(): THREE.CatmullRomCurve3 {
-  return new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -20, -10),   // t=0.0 Looking straight down at breakthrough
-    new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 20), // t=0.5 Slowly tilting up
-    new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT, FINAL_CAMERA_Z - 60),     // t=1.0 Gaze tilt
-  ], false, "catmullrom", 0.5);
+  return new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, -20, -10),
+      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 20),
+      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT, FINAL_CAMERA_Z - 60),
+    ],
+    false,
+    "catmullrom",
+    0.5
+  );
 }
 
-// ─── CAMERA SYSTEM COMPONENT ─────────────────────────────────────────────────
+function computeResponsiveHeroFov(aspect: number): number {
+  if (aspect >= REF_ASPECT) return BASE_FOV;
+  const refHalfTan = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * REF_ASPECT;
+  const targetVRad = 2 * Math.atan(refHalfTan / Math.max(aspect, 0.42));
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(targetVRad), BASE_FOV, 50);
+}
+
 export function CameraSystem({
   progressRef,
+  sailingProgressRef,
   isFreeRoam,
   descentDistanceRef,
   velocityRef,
   phaseInfoRef,
+  reducedMotion = false,
 }: {
   progressRef: MutableRefObject<number>;
+  sailingProgressRef?: MutableRefObject<number>;
   isFreeRoam: boolean;
   descentDistanceRef: MutableRefObject<number>;
   velocityRef: MutableRefObject<number>;
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  reducedMotion?: boolean;
 }) {
-  const { camera } = useThree();
+  const { camera, size } = useThree();
   const { keys, rot } = useInputSystem(isFreeRoam);
   const freeroamPos = useRef({ x: 0, h: 5, y: 4 });
 
-  // Smoothing state
   const springState = useRef({
     currentT: 0,
     velocity: 0,
   });
-
+  const smoothedSailingCam = useRef(0);
+  const breathTimeRef = useRef(0);
   const turbulenceOffset = useRef(new THREE.Vector3());
   const turbulenceSeed = useRef(Math.random() * 1000);
 
@@ -126,88 +141,148 @@ export function CameraSystem({
 
   const _pos = useMemo(() => new THREE.Vector3(), []);
   const _lookAt = useMemo(() => new THREE.Vector3(), []);
+  const _portraitCam = useMemo(() => new THREE.Vector3(10, 168, 12), []);
+  const _portraitLook = useMemo(() => new THREE.Vector3(8, -32, -235), []);
+  const _shipScratch = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, delta) => {
-    delta = Math.min(delta, 0.1); 
+    const dt = Math.min(delta, 0.1);
+    const aspect = size.width / Math.max(size.height, 1);
+    const heroFov = computeResponsiveHeroFov(aspect);
+    const portraitWeight = aspect < 1.0 ? THREE.MathUtils.clamp((1.0 - aspect) / 0.35, 0, 1) : 0;
 
     if (!isFreeRoam) {
-      // ── Layer 1: Scroll → Desired t ──────────────────────────────────────
       const desiredT = scrollToDesiredT(progressRef.current);
 
-      // ── Layer 2: Exponential Smoothing (Zero Overshoot/Bounce) ───────────
       const spring = springState.current;
       const previousT = spring.currentT;
-      // Use MathUtils.damp for framerate-independent, critically-damped easing
-      spring.currentT = THREE.MathUtils.damp(spring.currentT, desiredT, 4.0, delta);
-      spring.velocity = (spring.currentT - previousT) / delta;
+      spring.currentT = THREE.MathUtils.damp(spring.currentT, desiredT, 4.2, dt);
+      spring.velocity = (spring.currentT - previousT) / Math.max(dt, 0.001);
 
-      // ── Layer 3: Spline Evaluation (Decoupled Halves) ────────────────────
       const t = spring.currentT;
       if (t < 0.5) {
-        // First half of cinematic: Space to Clouds
-        const localT = t * 2.0; // map 0.0-0.5 to 0.0-1.0
+        const localT = t * 2.0;
         spaceCamSpline.getPoint(localT, _pos);
         spaceLookSpline.getPoint(localT, _lookAt);
       } else {
-        // Second half of cinematic: Ocean Drop
-        const localT = (t - 0.5) * 2.0; // map 0.5-1.0 to 0.0-1.0
+        const localT = (t - 0.5) * 2.0;
         oceanCamSpline.getPoint(localT, _pos);
         oceanLookSpline.getPoint(localT, _lookAt);
 
-        // ── Cinematic Drift ────────────────────────────────────────────────
-        // When the scroll is almost finished (localT > 0.9), introduce an infinite, 
-        // slow, time-based drift so the scene feels alive and moving.
-        const driftIntensity = Math.max(0, (localT - 0.9) * 10.0); // 0 at 0.9, 1 at 1.0
+        // Apply responsive portrait offset as camera settles into Hero ocean framing
+        if (portraitWeight > 0.001) {
+          const settleWeight = THREE.MathUtils.smoothstep(localT, 0.45, 1.0);
+          const pw = portraitWeight * settleWeight;
+          _pos.lerp(_portraitCam, pw);
+          _lookAt.lerp(_portraitLook, pw);
+        }
+
+        // Subtle, centered idle ocean breathing (never pushes Sunny off-screen)
+        const motionMul = reducedMotion ? 0.2 : 1.0;
+        breathTimeRef.current += dt * motionMul;
+        const driftIntensity = Math.max(0, (localT - 0.9) * 10.0);
         if (driftIntensity > 0) {
-          const time = state.clock.elapsedTime;
-          // Slowly orbit/pan around the ship (reduced radius and speed for subtlety)
-          _pos.x += Math.sin(time * 0.05) * 8.0 * driftIntensity;
-          _pos.z += Math.cos(time * 0.04) * 5.0 * driftIntensity;
-          _pos.y += Math.sin(time * 0.03) * 1.5 * driftIntensity; // slight bobbing
+          const bt = breathTimeRef.current;
+          const swayY = Math.sin(bt * 0.42) * 0.38 * driftIntensity * motionMul;
+          const swayZ = Math.cos(bt * 0.31) * 0.32 * driftIntensity * motionMul;
+          _pos.y += swayY;
+          _pos.z += swayZ;
+        }
+
+        // Follow Thousand Sunny seamlessly during DEPARTURE, MIST, EXPLORING & ENCOUNTERS
+        const jPhase = journeyManager.phase;
+        if (jPhase === JourneyPhase.PROLOGUE && journeyManager.mistIntensity >= 0.95) {
+          return;
+        }
+
+        const targetSailing = sailingProgressRef ? sailingProgressRef.current : 0;
+        if (jPhase === JourneyPhase.LEAVING_MIST) {
+          // Ensure camera starts mist-exit synced directly to the ship's departure coordinates
+          smoothedSailingCam.current = targetSailing;
+        } else {
+          const isReturning =
+            jPhase === JourneyPhase.MAIN_MENU &&
+            Math.abs(smoothedSailingCam.current) > 0.001;
+          smoothedSailingCam.current = THREE.MathUtils.damp(
+            smoothedSailingCam.current,
+            targetSailing,
+            isReturning ? 6.5 : jPhase === JourneyPhase.DESTINATION_ENCOUNTER ? 2.2 : 2.8,
+            dt
+          );
+        }
+
+        if (Math.abs(smoothedSailingCam.current) > 0.0001) {
+          const shipTransform = getShipWorldTransform(smoothedSailingCam.current);
+          _shipScratch.set(
+            journeyManager.shipPosition.x,
+            journeyManager.shipPosition.y,
+            journeyManager.shipPosition.z
+          );
+          const camTransform = getCameraWorldTransform(
+            _shipScratch,
+            smoothedSailingCam.current,
+            shipTransform.tangent
+          );
+
+          // Blend smoothly out of portrait hero framing if on portrait screen
+          const normT = ((smoothedSailingCam.current % 1.0) + 1.0) % 1.0;
+          const distFromHero = Math.min(normT, 1.0 - normT);
+          const heroWeight = Math.max(0, 1.0 - distFromHero * 7.5);
+          const wHero = heroWeight * heroWeight * (3 - 2 * heroWeight);
+
+          _pos.copy(camTransform.position);
+          _lookAt.copy(camTransform.lookAt);
+
+          if (portraitWeight > 0.001 && wHero > 0.001) {
+            _pos.lerp(_portraitCam, portraitWeight * wHero);
+            _lookAt.lerp(_portraitLook, portraitWeight * wHero);
+          }
         }
       }
 
-      // ── Subtle X-drift during WHITEOUT ───────────────────────────────────
       const phase = phaseInfoRef.current.phase;
       if (phase === WorldPhase.WHITEOUT || phase === WorldPhase.HIGH_ATMOSPHERE) {
-        _pos.x += Math.sin(t * Math.PI * 3) * 0.3;
+        _pos.x += Math.sin(t * Math.PI * 3) * 0.25;
       }
 
-      // ── Turbulence (atmospheric buffeting) ───────────────────────────────
-      if (TURBULENCE_PHASES.has(phase)) {
+      if (TURBULENCE_PHASES.has(phase) && !reducedMotion) {
         const speed = Math.abs(spring.velocity);
         const intensity = Math.min(speed * speed * 2, MAX_TURBULENCE);
         const time = state.clock.elapsedTime + turbulenceSeed.current;
         turbulenceOffset.current.set(
           Math.sin(time * 13.7) * intensity,
           Math.sin(time * 17.3) * intensity * 0.7,
-          Math.sin(time * 11.1) * intensity * 0.5,
+          Math.sin(time * 11.1) * intensity * 0.5
         );
         _pos.add(turbulenceOffset.current);
       }
 
-      // ── Apply camera ────────────────────────────────────────────────────
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
 
-      // ── FOV driven by velocity ──────────────────────────────────────────
       const cam = camera as THREE.PerspectiveCamera;
       const speed = Math.abs(spring.velocity);
-      const targetFOV = THREE.MathUtils.clamp(
-        BASE_FOV + speed * FOV_VELOCITY_SCALE,
-        BASE_FOV,
-        MAX_FOV,
-      );
-      cam.fov = THREE.MathUtils.lerp(cam.fov, targetFOV, 0.06);
-      cam.updateProjectionMatrix();
+      const velocityFov = reducedMotion ? 0 : speed * FOV_VELOCITY_SCALE;
+      const targetBaseFov =
+        spring.currentT >= 0.5
+          ? THREE.MathUtils.lerp(
+              BASE_FOV,
+              heroFov,
+              THREE.MathUtils.smoothstep((spring.currentT - 0.5) * 2.0, 0.2, 0.95)
+            )
+          : BASE_FOV;
+      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
-      // ── Write shared refs ───────────────────────────────────────────────
+      const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
+      if (Math.abs(nextFov - cam.fov) > 0.001) {
+        cam.fov = nextFov;
+        cam.updateProjectionMatrix();
+      }
+
       descentDistanceRef.current = camera.position.length();
       velocityRef.current = spring.velocity;
-
     } else {
-      // ── Free Roam Mode ──────────────────────────────────────────────────
-      const speed = 20.0 * delta;
+      const speed = 20.0 * dt;
       const { yaw, pitch } = rot.current;
 
       freeroamPos.current.x = camera.position.x;

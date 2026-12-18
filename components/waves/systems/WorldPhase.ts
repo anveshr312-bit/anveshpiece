@@ -1,6 +1,8 @@
 "use client";
 
-import * as THREE from "three";
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
 
 // ─── WORLD PHASE ─────────────────────────────────────────────────────────────
 // The single source of truth for the cinematic descent.
@@ -63,7 +65,7 @@ export function computeWorldPhase(progress: number, isFreeRoam: boolean): PhaseI
     const end = B.SPACE_END;
     return {
       phase: WorldPhase.SPACE,
-      phaseProgress: THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1),
+      phaseProgress: clamp((progress - start) / (end - start), 0, 1),
       phaseStartProgress: start,
       phaseEndProgress: end,
     };
@@ -74,7 +76,7 @@ export function computeWorldPhase(progress: number, isFreeRoam: boolean): PhaseI
     const end = B.HIGH_ATMO_END;
     return {
       phase: WorldPhase.HIGH_ATMOSPHERE,
-      phaseProgress: THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1),
+      phaseProgress: clamp((progress - start) / (end - start), 0, 1),
       phaseStartProgress: start,
       phaseEndProgress: end,
     };
@@ -85,7 +87,7 @@ export function computeWorldPhase(progress: number, isFreeRoam: boolean): PhaseI
     const end = B.WHITEOUT_END;
     return {
       phase: WorldPhase.WHITEOUT,
-      phaseProgress: THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1),
+      phaseProgress: clamp((progress - start) / (end - start), 0, 1),
       phaseStartProgress: start,
       phaseEndProgress: end,
     };
@@ -96,7 +98,7 @@ export function computeWorldPhase(progress: number, isFreeRoam: boolean): PhaseI
     const end = B.BREAKTHROUGH_END;
     return {
       phase: WorldPhase.BREAKTHROUGH,
-      phaseProgress: THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1),
+      phaseProgress: clamp((progress - start) / (end - start), 0, 1),
       phaseStartProgress: start,
       phaseEndProgress: end,
     };
@@ -106,7 +108,7 @@ export function computeWorldPhase(progress: number, isFreeRoam: boolean): PhaseI
   const end = B.OCEAN_END;
   return {
     phase: WorldPhase.OCEAN,
-    phaseProgress: THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1),
+    phaseProgress: clamp((progress - start) / (end - start), 0, 1),
     phaseStartProgress: start,
     phaseEndProgress: end,
   };
@@ -132,7 +134,7 @@ export function crossPhaseLerp(
   fadeStartProgress: number,
   fadeEndProgress: number,
 ): number {
-  return THREE.MathUtils.clamp(
+  return clamp(
     (progress - fadeStartProgress) / (fadeEndProgress - fadeStartProgress),
     0,
     1,

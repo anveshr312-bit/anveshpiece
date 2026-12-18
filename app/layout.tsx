@@ -1,15 +1,43 @@
-import type { Metadata } from "next";
-// @ts-ignore
-import { Playfair_Display, Outfit, Cedarville_Cursive } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const playfair = Playfair_Display({ subsets: ["latin"], variable: "--font-serif" });
-const outfit = Outfit({ subsets: ["latin"], variable: "--font-sans" });
-const cedarville = Cedarville_Cursive({ weight: "400", subsets: ["latin"], variable: "--font-hand" });
+const alegreya = localFont({
+  src: "../public/fonts/alegreya-latin.woff2",
+  weight: "400 800",
+  style: "normal",
+  variable: "--font-next-display",
+  display: "swap",
+});
+
+const crimsonPro = localFont({
+  src: "../public/fonts/crimson-pro-latin.woff2",
+  weight: "400 600",
+  style: "normal",
+  variable: "--font-next-serif",
+  display: "swap",
+});
+
+const barlowCondensed = localFont({
+  src: [
+    { path: "../public/fonts/barlow-condensed-400.woff2", weight: "400", style: "normal" },
+    { path: "../public/fonts/barlow-condensed-500.woff2", weight: "500", style: "normal" },
+    { path: "../public/fonts/barlow-condensed-600.woff2", weight: "600", style: "normal" },
+  ],
+  variable: "--font-next-ui",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Anvesh Rathore | One Piece Portfolio",
   description: "Sailing toward the version of myself I haven’t discovered yet.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#040b16",
 };
 
 export default function RootLayout({
@@ -19,7 +47,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${playfair.variable} ${outfit.variable} ${cedarville.variable} font-sans antialiased`}>
+      <body
+        className={`${alegreya.variable} ${crimsonPro.variable} ${barlowCondensed.variable} bg-black font-sans antialiased`}
+      >
         {children}
       </body>
     </html>

@@ -64,27 +64,29 @@ function DaySky() {
   );
 }
 
+const CLOUD_TEXTURE = "/images/cloud.png";
+
 // ─── 6-STAGE ATMOSPHERIC CLOUD PROGRESSION ───
 function CloudLayers() {
   return (
     <>
       {/* PHASE 1: OPEN SKY (y = 0 to -10) */}
       {/* Very open. Bright blue sky. Minimal clouds. Massive negative space. */}
-      <Clouds material={THREE.MeshBasicMaterial} position={[0, -5, 0]} frustumCulled={false}>
+      <Clouds material={THREE.MeshBasicMaterial} position={[0, -5, 0]} frustumCulled={false} texture={CLOUD_TEXTURE}>
         <Cloud seed={1} segments={1} concentrate="outside" bounds={[20, 5, 20]} growth={2} position={[-15, 0, 5]} smallestVolume={1} scale={1.5} volume={1} fade={15} speed={0.05} />
         <Cloud seed={2} segments={1} concentrate="outside" bounds={[20, 5, 20]} growth={2} position={[18, -5, -5]} smallestVolume={1} scale={1.2} volume={1} fade={15} speed={0.05} />
       </Clouds>
 
       {/* PHASE 2: CLOUD BUILDUP (y = -10 to -20) */}
       {/* Clouds increase gradually. Depth and scale start building. */}
-      <Clouds material={THREE.MeshBasicMaterial} position={[0, -15, 0]} frustumCulled={false}>
+      <Clouds material={THREE.MeshBasicMaterial} position={[0, -15, 0]} frustumCulled={false} texture={CLOUD_TEXTURE}>
         <Cloud seed={3} segments={1} concentrate="inside" bounds={[15, 10, 15]} growth={3} position={[-10, 0, 0]} smallestVolume={2} scale={2} volume={2} speed={0.1} fade={10} />
         <Cloud seed={4} segments={1} concentrate="outside" bounds={[15, 10, 15]} growth={3} position={[12, -3, 5]} smallestVolume={2} scale={1.8} volume={2} speed={0.12} fade={8} />
       </Clouds>
 
       {/* PHASE 3: DENSE TRAVERSE (y = -20 to -28) */}
       {/* Thick clouds. Visibility softens. Forefront cloud crossings. */}
-      <Clouds material={THREE.MeshBasicMaterial} position={[0, -25, 5]} frustumCulled={false}>
+      <Clouds material={THREE.MeshBasicMaterial} position={[0, -25, 5]} frustumCulled={false} texture={CLOUD_TEXTURE}>
         <Cloud seed={5} segments={2} concentrate="inside" bounds={[20, 15, 15]} growth={4} position={[0, 0, 5]} smallestVolume={2} scale={3} volume={3.5} speed={0.15} fade={15} />
         <Cloud seed={6} segments={1} concentrate="inside" bounds={[10, 10, 10]} growth={4} position={[-8, -2, 8]} smallestVolume={2} scale={2.5} volume={3} speed={0.18} fade={10} />
       </Clouds>
@@ -92,13 +94,13 @@ function CloudLayers() {
       {/* PHASE 4: THINNING & WARM LIGHT (y = -28 to -32) */}
       {/* Clouds begin to thin. Warm heavenly light increases. A sense of something ahead. */}
       {/* (The warm light is handled by the point lights inside EpicSkypieaReveal) */}
-      <Clouds material={THREE.MeshBasicMaterial} position={[0, -30, 8]} frustumCulled={false}>
+      <Clouds material={THREE.MeshBasicMaterial} position={[0, -30, 8]} frustumCulled={false} texture={CLOUD_TEXTURE}>
         <Cloud seed={7} segments={1} concentrate="outside" bounds={[25, 5, 10]} growth={2} position={[-12, 0, 2]} smallestVolume={1.5} scale={2} volume={2} speed={0.08} fade={10} />
         <Cloud seed={8} segments={1} concentrate="outside" bounds={[25, 5, 10]} growth={2} position={[12, -2, -2]} smallestVolume={1.5} scale={2} volume={2} speed={0.05} fade={12} />
       </Clouds>
 
       {/* CLOUDS FOR THE JOURNEY CONTINUING UPWARD (y = -35 to -65) */}
-      <Clouds material={THREE.MeshBasicMaterial} position={[0, -50, 0]} frustumCulled={false}>
+      <Clouds material={THREE.MeshBasicMaterial} position={[0, -50, 0]} frustumCulled={false} texture={CLOUD_TEXTURE}>
         <Cloud seed={9} segments={1} concentrate="outside" bounds={[15, 30, 15]} growth={3} position={[-10, 0, 5]} smallestVolume={2} scale={2} volume={2} speed={0.1} fade={15} />
         <Cloud seed={10} segments={1} concentrate="outside" bounds={[15, 30, 15]} growth={3} position={[10, 0, -5]} smallestVolume={2} scale={2} volume={2} speed={0.1} fade={15} />
       </Clouds>
@@ -202,7 +204,7 @@ function EpicSkypieaReveal() {
       </mesh>
 
       {/* PARALLAX CLOUDS */}
-      <Clouds material={THREE.MeshBasicMaterial} frustumCulled={false} position={[0, -5, 0]}>
+      <Clouds material={THREE.MeshBasicMaterial} frustumCulled={false} position={[0, -5, 0]} texture={CLOUD_TEXTURE}>
         {/* Deep background cloud layer (Behind the gate) */}
         <Cloud seed={201} segments={40} bounds={[100, 15, 30]} volume={40} position={[0, -10, -20]} scale={5} color="#f8fafc" fade={40} speed={0.05} />
         <Cloud seed={202} segments={40} bounds={[100, 15, 30]} volume={40} position={[0, 15, -20]} scale={5} color="#fcfcfc" fade={40} speed={0.04} />

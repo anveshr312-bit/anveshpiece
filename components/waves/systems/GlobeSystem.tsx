@@ -1,150 +1,153 @@
 "use client";
 
-import React, { useRef, useMemo, MutableRefObject } from "react";
+import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 import { journeyManager } from "./JourneyManager";
 
 export const GLOBE_RADIUS = 8;
 
-// ─── SHADERS ─────────────────────────────────────────────────────────────────
+const ATM_COLOR = new THREE.Color(0.18, 0.55, 1.0);
+const HALO_COLOR = new THREE.Color(0.05, 0.18, 0.6);
+
 const GLOBE_VERT = `
-  varying vec2 vUv; varying vec3 vNormal; varying vec3 vWorldNormal;
-  void main(){
-    vUv=uv; vNormal=normalize(normalMatrix*normal);
-    vWorldNormal=normalize((modelMatrix*vec4(normal,0.0)).xyz);
-    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  void main() {
+    vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
 const GLOBE_FRAG = `
   uniform sampler2D uMap;
-  uniform float uTime;
   uniform float uOpacity;
   varying vec2 vUv;
   varying vec3 vNormal;
-  varying vec3 vWorldNormal;
 
-  void main(){
-    vec3 col = texture2D(uMap, vUv).rgb;
-    float rim = pow(1.0 - max(0.0, dot(vNormal, vec3(0,0,1))), 2.5);
-    col = mix(col, vec3(0.22, 0.58, 1.0), rim * 0.55);
-    float spec = pow(max(0.0, dot(vNormal, normalize(vec3(0.6, 0.5, 0.8)))), 30.0);
-    col += spec * 0.3;
+  void main() {
+    vec3 col = texture2D(uMap, vUv).rgb * 1.18;
+    float rim = pow(1.0 - max(0.0, dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.4);
+    col = mix(col, vec3(0.22, 0.58, 1.0), rim * 0.52);
+    float spec = pow(max(0.0, dot(vNormal, normalize(vec3(0.6, 0.5, 0.8)))), 28.0);
+    col += spec * 0.25;
     gl_FragColor = vec4(col, uOpacity);
   }
 `;
 
-// ─── GLOBE SYSTEM ────────────────────────────────────────────────────────────
 export function GlobeSystem({
   phaseInfoRef,
+  segments = [64, 32],
+  anisotropy = 4,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  segments?: [number, number];
+  anisotropy?: number;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
   const atmRef = useRef<THREE.Mesh>(null);
   const haloRef = useRef<THREE.Mesh>(null);
-
   const worldMapRef = useRef<THREE.Texture | null>(null);
-  const [worldMap, setWorldMap] = React.useState<THREE.Texture | null>(null);
 
-  const uniforms = useMemo(() => ({
-    uTime: { value: 0 },
-    uMap: { value: null as THREE.Texture | null },
-    uOpacity: { value: 1.0 },
-  }), []);
+  const fallbackTex = useMemo(() => {
+    const tex = new THREE.DataTexture(new Uint8Array([8, 28, 72, 255]), 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }, []);
 
-  React.useEffect(() => {
-    // Generate an internal fallback DataTexture for shader safety
-    const fallback = new THREE.DataTexture(new Uint8Array([5, 20, 60, 255]), 1, 1, THREE.RGBAFormat);
-    fallback.needsUpdate = true;
-    uniforms.uMap.value = fallback;
-    if (matRef.current) matRef.current.needsUpdate = true;
+  const uniforms = useMemo(
+    () => ({
+      uMap: { value: fallbackTex as THREE.Texture },
+      uOpacity: { value: 1.0 },
+    }),
+    [fallbackTex]
+  );
 
-    new THREE.TextureLoader().load(
-      "/images/one-piece-world-map.webp",
+  useEffect(() => {
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const loader = new THREE.TextureLoader();
+
+    loader.load(
+      "/images/optimized/world-map-v1.webp",
       (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = 4;
+        tex.anisotropy = anisotropy;
         tex.needsUpdate = true;
+        loadedTex = tex;
         worldMapRef.current = tex;
         uniforms.uMap.value = tex;
-        if (matRef.current) {
-          matRef.current.uniformsNeedUpdate = true;
-          matRef.current.needsUpdate = true;
-        }
-        setWorldMap(tex);
-        journeyManager.setEarthReady(true);
+        journeyManager.setEarthReady(true, false);
       },
       undefined,
       (err) => {
+        if (cancelled) return;
         console.error("[GlobeSystem] Failed to load earth texture:", err);
-        worldMapRef.current = fallback;
-        journeyManager.setEarthReady(true);
+        worldMapRef.current = fallbackTex;
+        uniforms.uMap.value = fallbackTex;
+        journeyManager.setEarthReady(true, true);
       }
     );
 
     return () => {
-      journeyManager.setEarthReady(false);
-    };
-  }, [uniforms]);
-
-  React.useEffect(() => {
-    if (worldMap) {
-      uniforms.uMap.value = worldMap;
-      if (matRef.current) {
-        matRef.current.uniformsNeedUpdate = true;
-        matRef.current.needsUpdate = true;
+      cancelled = true;
+      if (loadedTex) {
+        loadedTex.dispose();
       }
-    }
-  }, [worldMap, uniforms]);
+      fallbackTex.dispose();
+      journeyManager.setEarthReady(false, false);
+    };
+  }, [uniforms, fallbackTex, anisotropy]);
 
   useFrame((_, delta) => {
-    uniforms.uTime.value += delta;
-    const { phase, phaseProgress } = phaseInfoRef.current;
+    const dt = Math.min(delta, 0.1);
+    const { phase } = phaseInfoRef.current;
 
     if (!groupRef.current) return;
 
-    // Globe is only visible once the real texture is loaded and ready,
-    // and stays visible through SPACE, HIGH_ATMOSPHERE and WHITEOUT.
-    const isPhaseVisible = phase === WorldPhase.SPACE || phase === WorldPhase.HIGH_ATMOSPHERE || phase === WorldPhase.WHITEOUT;
+    const isPhaseVisible =
+      phase === WorldPhase.SPACE ||
+      phase === WorldPhase.HIGH_ATMOSPHERE ||
+      phase === WorldPhase.WHITEOUT;
     const isVisible = isPhaseVisible && Boolean(worldMapRef.current);
     groupRef.current.visible = isVisible;
 
     if (!isVisible) return;
 
-    // Maintain full opacity. The globe doesn't need to fade out because 
-    // the CloudWall will physically envelop the camera, creating a natural whiteout!
-    const targetOpacity = 1.0;
-
     if (matRef.current) {
-      matRef.current.uniforms.uOpacity.value = THREE.MathUtils.lerp(
+      matRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
         matRef.current.uniforms.uOpacity.value,
-        targetOpacity,
-        0.08,
+        1.0,
+        5.0,
+        dt
       );
     }
 
     if (atmRef.current) {
       const mat = atmRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity * 0.4, 0.08);
+      mat.opacity = THREE.MathUtils.damp(mat.opacity, 0.4, 5.0, dt);
     }
 
     if (haloRef.current) {
       const mat = haloRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity * 0.08, 0.08);
+      mat.opacity = THREE.MathUtils.damp(mat.opacity, 0.08, 5.0, dt);
     }
   });
 
   return (
     <group ref={groupRef} visible={false}>
       <mesh>
-        <sphereGeometry args={[GLOBE_RADIUS, 128, 64]} />
+        <sphereGeometry args={[GLOBE_RADIUS, segments[0], segments[1]]} />
         <shaderMaterial
           ref={matRef}
           vertexShader={GLOBE_VERT}
@@ -153,28 +156,28 @@ export function GlobeSystem({
           transparent
         />
       </mesh>
-      {/* Atmosphere ring */}
       <mesh ref={atmRef} scale={1.07}>
-        <sphereGeometry args={[GLOBE_RADIUS, 48, 48]} />
+        <sphereGeometry args={[GLOBE_RADIUS, 40, 32]} />
         <meshBasicMaterial
-          color={new THREE.Color(0.18, 0.55, 1.0)}
-          transparent opacity={0.4}
-          side={THREE.BackSide} depthWrite={false}
+          color={ATM_COLOR}
+          transparent
+          opacity={0.4}
+          side={THREE.BackSide}
+          depthWrite={false}
           blending={THREE.AdditiveBlending}
         />
       </mesh>
-      {/* Outer halo */}
       <mesh ref={haloRef} scale={1.15}>
-        <sphereGeometry args={[GLOBE_RADIUS, 32, 32]} />
+        <sphereGeometry args={[GLOBE_RADIUS, 28, 24]} />
         <meshBasicMaterial
-          color={new THREE.Color(0.05, 0.18, 0.60)}
-          transparent opacity={0.08}
-          side={THREE.BackSide} depthWrite={false}
+          color={HALO_COLOR}
+          transparent
+          opacity={0.08}
+          side={THREE.BackSide}
+          depthWrite={false}
           blending={THREE.AdditiveBlending}
         />
       </mesh>
     </group>
   );
 }
-
-// Removed useTexture.preload

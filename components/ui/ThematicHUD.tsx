@@ -1,111 +1,114 @@
+"use client";
+
 import React, { useEffect, useState } from "react";
-import { useJourneyPhase, JourneyPhase, useEarthReady } from "../waves/systems/JourneyManager";
+import {
+  useJourneyPhase,
+  useJourneyReadiness,
+  useOrientationPaused,
+  JourneyPhase,
+  journeyManager,
+} from "../waves/systems/JourneyManager";
+import { useMobileViewport } from "@/hooks/useMobileViewport";
+import { audioEngine } from "@/lib/audioEngine";
 
-
-const MESSAGES = [
-  "Charting your course...",
-  "Setting sail...",
-  "Finding the Grand Line...",
-  "Checking Log Pose...",
-  "Preparing the Sunny...",
-  "Searching for Laugh Tale...",
-  "Gathering the crew..."
+const DESCENT_LINES = [
+  "Descending from the Blue Star...",
+  "Entering the Grand Line sky...",
+  "Approaching the White Sea...",
 ];
 
+/**
+ * Lightweight descent HUD shown only between Earth readiness and Main Menu entry.
+ * Unmounts completely once MAIN_MENU is reached.
+ */
 export function ThematicHUD() {
   const phase = useJourneyPhase();
-  const isEarthReady = useEarthReady();
-  const [msgIndex, setMsgIndex] = useState(0);
+  const readiness = useJourneyReadiness();
+  const orientationPaused = useOrientationPaused();
+  const { isPortraitBlocked } = useMobileViewport();
+  const [lineIndex, setLineIndex] = useState(0);
+  const [skipPending, setSkipPending] = useState(false);
+  const [hudVisible, setHudVisible] = useState(false);
+
+  const isPaused = orientationPaused || isPortraitBlocked;
+
+  const isCinematicActive =
+    phase === JourneyPhase.LOADING_DESCENT ||
+    phase === JourneyPhase.HOLDING_PATTERN ||
+    phase === JourneyPhase.BREAKTHROUGH ||
+    phase === JourneyPhase.ASSEMBLY;
 
   useEffect(() => {
+    if (!readiness.earthReady || !isCinematicActive || isPaused) {
+      setHudVisible(false);
+      return;
+    }
+    const showTimer = setTimeout(() => setHudVisible(true), 450);
+    return () => clearTimeout(showTimer);
+  }, [readiness.earthReady, isCinematicActive, isPaused]);
+
+  useEffect(() => {
+    if (!isCinematicActive || isPaused) return;
     const interval = setInterval(() => {
-      setMsgIndex((i) => (i + 1) % MESSAGES.length);
-    }, 1800);
+      setLineIndex((i) => (i + 1) % DESCENT_LINES.length);
+    }, 2100);
     return () => clearInterval(interval);
-  }, []);
+  }, [isCinematicActive, isPaused]);
 
-  // Fullscreen atmospheric loading cover is visible until the initial Earth scene is completely ready
-  const isCoverVisible = !isEarthReady;
+  if (!isCinematicActive || !readiness.earthReady || readiness.webglError || isPaused) {
+    return null;
+  }
 
-  // Once Earth is ready, the bottom HUD remains visible during LOADING_DESCENT & HOLDING_PATTERN
-  const isBottomHudVisible =
-    isEarthReady &&
+  const showBottomHud =
+    hudVisible &&
     (phase === JourneyPhase.LOADING_DESCENT || phase === JourneyPhase.HOLDING_PATTERN);
+
+  const canSkip = readiness.earthReady;
+
+  const handleSkip = () => {
+    audioEngine.unlock();
+    audioEngine.playReturnTick();
+    setSkipPending(true);
+    journeyManager.requestSkipIntro();
+  };
 
   return (
     <>
-      {/* ─── INITIAL ATMOSPHERIC LOADING COVER ───────────────────────────── */}
-      {/* Uses the exact black space & starfield background sitting behind the Earth globe */}
-      <div
-        className={`fixed inset-0 z-50 flex flex-col items-center justify-center transition-opacity duration-1000 ease-out select-none pointer-events-none bg-black ${
-          isCoverVisible ? "opacity-100" : "opacity-0"
-        }`}
-      >
-        {/* Starfield matching SkySystem's 3D deep space background */}
+      {showBottomHud && (
         <div
-          className="absolute inset-0 pointer-events-none opacity-80"
-          style={{
-            backgroundImage: `
-              radial-gradient(1px 1px at 25px 35px, white, transparent),
-              radial-gradient(1.5px 1.5px at 150px 75px, rgba(255,255,255,0.9), transparent),
-              radial-gradient(1px 1px at 90px 180px, rgba(255,255,255,0.7), transparent),
-              radial-gradient(1.5px 1.5px at 280px 120px, white, transparent),
-              radial-gradient(1px 1px at 320px 240px, rgba(255,255,255,0.6), transparent),
-              radial-gradient(2px 2px at 450px 80px, rgba(255,255,255,0.95), transparent),
-              radial-gradient(1px 1px at 520px 300px, rgba(255,255,255,0.8), transparent),
-              radial-gradient(1.5px 1.5px at 600px 150px, white, transparent),
-              radial-gradient(1px 1px at 700px 220px, rgba(255,255,255,0.5), transparent),
-              radial-gradient(2px 2px at 800px 50px, white, transparent),
-              radial-gradient(1px 1px at 880px 170px, rgba(255,255,255,0.7), transparent),
-              radial-gradient(1.5px 1.5px at 950px 280px, white, transparent)
-            `,
-            backgroundSize: "600px 350px",
-          }}
-        />
-
-        {/* Atmospheric celestial glow matching Earth globe's rim shader */}
-        <div
-          className="absolute w-[300px] h-[300px] rounded-full blur-3xl opacity-35 pointer-events-none animate-pulse"
-          style={{
-            background: "radial-gradient(circle, rgba(46, 140, 255, 0.35) 0%, rgba(13, 46, 153, 0.12) 55%, transparent 75%)",
-            animationDuration: "4s",
-          }}
-        />
-
-        {/* Centered Nautical Visual */}
-        <div className="relative z-10 flex flex-col items-center gap-4 text-center px-6">
+          className="fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-40 pointer-events-none select-none transition-opacity duration-700"
+          style={{ bottom: "max(18px, calc(env(safe-area-inset-bottom, 0px) + 12px))" }}
+        >
           <img
-            src="/images/helm.png"
-            alt="Straw Hat Helm"
-            className="w-16 h-16 md:w-20 md:h-20 object-contain animate-spin drop-shadow-[0_0_24px_rgba(234,179,8,0.5)]"
-            style={{ animationDuration: "3.5s" }}
+            src="/images/optimized/helm-v1.webp"
+            alt=""
+            width={32}
+            height={32}
+            className="w-7 h-7 md:w-8 md:h-8 object-contain animate-spin opacity-80"
+            style={{ animationDuration: "4.5s" }}
           />
-          <span className="text-[11px] font-semibold tracking-[0.35em] text-sky-300/60 uppercase">
-            Grand Line Expedition
-          </span>
-          <p className="text-white/85 text-sm md:text-base font-medium tracking-widest uppercase h-6 transition-all duration-300">
-            {MESSAGES[msgIndex]}
+          <p className="font-serif text-[#F4E8D0]/75 text-xs md:text-sm tracking-[0.06em] text-center whitespace-nowrap">
+            {DESCENT_LINES[lineIndex]}
           </p>
         </div>
-      </div>
+      )}
 
-      {/* ─── CINEMATIC DESCENT BOTTOM HUD ────────────────────────────────── */}
-      {/* Continues the journey HUD after the cover dissolves until breakthrough */}
-      <div
-        className={`fixed bottom-12 left-1/2 -translate-x-1/2 flex flex-col items-center gap-4 z-40 transition-opacity duration-1000 ${
-          isBottomHudVisible ? "opacity-100" : "opacity-0 pointer-events-none"
-        }`}
-      >
-        <img
-          src="/images/helm.png"
-          alt="Straw Hat Helm"
-          className="w-8 h-8 object-contain animate-spin opacity-85 drop-shadow-[0_0_12px_rgba(234,179,8,0.35)]"
-          style={{ animationDuration: "3.5s" }}
-        />
-        <p className="text-white/60 text-sm font-medium tracking-widest uppercase select-none w-64 text-center transition-all duration-300">
-          {MESSAGES[msgIndex]}
-        </p>
-      </div>
+      {canSkip && (
+        <button
+          type="button"
+          onClick={handleSkip}
+          disabled={skipPending && !readiness.heroAssetsReady}
+          aria-label="Skip opening descent"
+          className="fixed z-40 px-3.5 py-2 min-h-[44px] flex items-center gap-2 font-ui text-xs tracking-[0.16em] uppercase text-[#DCE1DD]/75 hover:text-[#FFF1CE] transition-colors cursor-pointer pointer-events-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
+          style={{
+            bottom: "max(14px, env(safe-area-inset-bottom, 0px))",
+            right: "max(18px, env(safe-area-inset-right, 0px))",
+          }}
+        >
+          <span>{skipPending && !readiness.heroAssetsReady ? "Preparing Sea..." : "Skip Intro"}</span>
+          <span aria-hidden="true" className="text-[#D6AB58]">›</span>
+        </button>
+      )}
     </>
   );
 }

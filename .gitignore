@@ -3,6 +3,13 @@ node_modules/
 /.pnp
 .pnp.js
 
+# Vercel local link metadata
+.vercel/
+
+# Generated analysis / scratch notes
+plan.txt
+repomix_output.md
+
 # Next.js build output
 .next/
 out/

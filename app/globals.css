@@ -5,9 +5,11 @@
 @source "../lib/**/*.{js,ts,jsx,tsx,mdx}";
 
 @theme {
-  --font-serif: "Playfair Display", serif;
-  --font-sans: "Outfit", sans-serif;
-  --font-hand: "Cedarville Cursive", cursive;
+  --font-display: var(--font-next-display), Georgia, serif;
+  --font-serif: var(--font-next-serif), Georgia, serif;
+  --font-ui: var(--font-next-ui), system-ui, sans-serif;
+  --font-sans: var(--font-next-ui), system-ui, -apple-system, sans-serif;
+  --font-hand: cursive;
 
   --color-ocean-50: #f0f9ff;
   --color-ocean-100: #e0f2fe;
@@ -236,7 +238,7 @@ body {
 #foglayer_01 .image01,
 #foglayer_01 .image02 {
   background: url("/images/fog1.webp") repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -252,7 +254,7 @@ body {
 #foglayer_02 .image01,
 #foglayer_02 .image02 {
   background: url("/images/fog2.webp") repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -268,7 +270,7 @@ body {
 #foglayer_03 .image01,
 #foglayer_03 .image02 {
   background: url("/images/fog2.webp") repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -717,7 +719,7 @@ body {
 }
 #foglayer_01 .image01, #foglayer_01 .image02 {
   background: url('/images/fog1.webp') repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -734,7 +736,7 @@ body {
 }
 #foglayer_02 .image01, #foglayer_02 .image02 {
   background: url('/images/fog2.webp') repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -751,7 +753,7 @@ body {
 }
 #foglayer_03 .image01, #foglayer_03 .image02 {
   background: url('/images/fog2.webp') repeat-x top left transparent;
-  background-size: 100%;
+  background-size: 100% 100%;
   width: 50%;
   height: 100%;
   float: left;
@@ -997,3 +999,67 @@ body {
   0%, 100% { transform: translate(-50%, 0); animation-timing-function: cubic-bezier(0.8,0,1,1); }
   50%       { transform: translate(-50%, -8px); animation-timing-function: cubic-bezier(0,0,0.2,1); }
 }
+
+/* ── Nautical Themed Vertical Scrollbar & Horizontal Overflow Prevention ── */
+html {
+  overflow-x: hidden;
+  max-width: 100%;
+  overscroll-behavior: none;
+  scrollbar-width: thin;
+  scrollbar-color: #d97706 rgba(5, 15, 28, 0.85);
+}
+
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+  overscroll-behavior: none;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .prologue-copy-stack {
+    gap: 8px !important;
+    margin-bottom: 54px !important;
+    max-width: min(46rem, 92dvw) !important;
+  }
+
+  .prologue-line {
+    font-size: clamp(0.96rem, 3.8dvh, 1.32rem) !important;
+    line-height: 1.35 !important;
+  }
+
+  .prologue-actions {
+    flex-direction: row !important;
+    gap: 18px !important;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* WebKit custom scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 0px; /* Hide horizontal scrollbar */
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(4, 13, 24, 0.9);
+  border-left: 1px solid rgba(245, 158, 11, 0.15);
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 50%, #b45309 100%);
+  border-radius: 9999px;
+  border: 1.5px solid rgba(4, 13, 24, 0.9);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.4), inset 0 0 4px rgba(254, 240, 138, 0.5);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #fde047 0%, #fbbf24 50%, #d97706 100%);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.8), inset 0 0 6px #ffffff;
+}
+
+/* Ensure no horizontal scrollbar ever appears */
+::-webkit-scrollbar:horizontal {
+  display: none !important;
+  height: 0 !important;
+}
+

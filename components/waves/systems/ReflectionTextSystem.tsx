@@ -1,65 +1,102 @@
 "use client";
 
-import React, { useRef, MutableRefObject } from "react";
+import React, { useRef, useEffect, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
+export const TITLE_REFLECTION_PATH = "/images/optimized/title-reflection-v1.webp";
+
+const TITLE_COLOR = new THREE.Color(1.0, 1.0, 1.0);
+
 export function ReflectionTextSystem({
   phaseInfoRef,
+  sailingProgressRef,
+  anisotropy = 4,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  sailingProgressRef?: MutableRefObject<number>;
+  anisotropy?: number;
 }) {
   const groupRef = useRef<THREE.Group>(null);
+  const meshRef = useRef<THREE.Mesh>(null);
   const materialRef = useRef<THREE.MeshBasicMaterial>(null);
-  const texture = useTexture("/images/title_reflection.png");
-  
+  const opacityRef = useRef(0);
+  const scaleRef = useRef(1.24);
+  const texture = useTexture(TITLE_REFLECTION_PATH);
+
+  useEffect(() => {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = anisotropy;
+    texture.needsUpdate = true;
+    journeyManager.setTitleReady(true);
+  }, [texture, anisotropy]);
+
   useFrame((_, delta) => {
-    if (!groupRef.current || !materialRef.current) return;
-    
-    // --- OPACITY & SCALE VISIBILITY ---
+    if (!groupRef.current || !meshRef.current || !materialRef.current) return;
+    const dt = Math.min(delta, 0.1);
+
     const { phase } = phaseInfoRef.current;
     const journeyPhase = journeyManager.phase;
-    
-    // Fade in during ASSEMBLY, HERO_UI, or FREE_ROAM
+
     let targetOpacity = 0;
-    let targetScale = 1.3;
+    let targetScale = 1.24;
 
-    if (journeyPhase === JourneyPhase.ASSEMBLY || journeyPhase === JourneyPhase.HERO_UI || journeyPhase === JourneyPhase.FREE_ROAM || phase === WorldPhase.FREE_ROAM) {
-      targetOpacity = 1;
+    if (
+      journeyPhase === JourneyPhase.ASSEMBLY ||
+      journeyPhase === JourneyPhase.MAIN_MENU ||
+      journeyPhase === JourneyPhase.DEPARTURE ||
+      journeyPhase === JourneyPhase.EXPLORING ||
+      journeyPhase === JourneyPhase.FREE_ROAM ||
+      phase === WorldPhase.FREE_ROAM
+    ) {
+      targetOpacity = 0.96;
       targetScale = 1.15;
-    }
-    
-    const currentOpacity = groupRef.current.userData.opacity || 0;
-    const newOpacity = THREE.MathUtils.lerp(currentOpacity, targetOpacity, 0.05);
-    groupRef.current.userData.opacity = newOpacity;
-    
-    groupRef.current.visible = newOpacity > 0.01;
-    materialRef.current.opacity = newOpacity;
 
-    // Scale animation (starts slightly larger and settles)
-    const currentScale = groupRef.current.scale.x;
-    const newScale = THREE.MathUtils.lerp(currentScale, targetScale, 0.03);
-    groupRef.current.scale.set(newScale, -newScale, newScale);
+      const sailing = sailingProgressRef ? sailingProgressRef.current : 0;
+      const cycle = ((sailing % 1.0) + 1.0) % 1.0;
+      const distFromHero = Math.min(cycle, 1.0 - cycle);
+      // Fade out naturally during Set Sail departure as Sunny leaves the harbor
+      const departureFade =
+        journeyPhase === JourneyPhase.DEPARTURE
+          ? Math.max(0, 1 - distFromHero * 34.0)
+          : Math.max(0, 1 - distFromHero * 6.5);
+      targetOpacity *= departureFade;
+    }
+
+    opacityRef.current = THREE.MathUtils.damp(opacityRef.current, targetOpacity, 3.2, dt);
+    const isVis = opacityRef.current > 0.01;
+    // Keep mesh hidden from main camera so wide/portrait FOV never shows sky plane directly;
+    // OceanSystem toggles visibility strictly inside Water's mirror reflection pass.
+    meshRef.current.userData.shouldReflect = isVis;
+    meshRef.current.visible = false;
+
+    if (!isVis) return;
+
+    materialRef.current.opacity = opacityRef.current;
+    scaleRef.current = THREE.MathUtils.damp(scaleRef.current, targetScale, 2.2, dt);
+    groupRef.current.scale.set(scaleRef.current, -scaleRef.current, scaleRef.current);
   });
 
-  const HEIGHT = 90; 
-  const aspect = texture.image ? texture.image.width / texture.image.height : 1;
+  const HEIGHT = 90;
+  const img = texture.image as HTMLImageElement | undefined;
+  const aspect = img && img.width ? img.width / img.height : 1.777;
   const WIDTH = HEIGHT * aspect;
 
   return (
-    <group 
+    <group
       ref={groupRef}
-      // Final locked-in position for perfect overlap and wake distortion
       position={[9.28, 79.06, -286.67]}
-      rotation={[0.95, -0.00, 0.06]}
-      scale={[1.15, -1.15, 1.15]} 
+      rotation={[0.95, 0, 0.06]}
+      scale={[1.15, -1.15, 1.15]}
     >
-      <mesh>
+      <mesh ref={meshRef} name="ReflectionTitleMesh" visible={false}>
         <planeGeometry args={[WIDTH, HEIGHT]} />
-        <meshBasicMaterial 
+        <meshBasicMaterial
           ref={materialRef}
           map={texture}
           transparent
@@ -67,7 +104,7 @@ export function ReflectionTextSystem({
           depthWrite={false}
           side={THREE.DoubleSide}
           toneMapped={false}
-          color={[1.2, 1.2, 1.2]}
+          color={TITLE_COLOR}
         />
       </mesh>
     </group>

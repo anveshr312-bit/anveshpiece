@@ -1,0 +1,276 @@
+.encounterBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(18px, env(safe-area-inset-top, 0px))
+    max(22px, env(safe-area-inset-right, 0px))
+    max(18px, env(safe-area-inset-bottom, 0px))
+    max(22px, env(safe-area-inset-left, 0px));
+  background: radial-gradient(
+    ellipse 80% 68% at 50% 52%,
+    rgba(10, 26, 46, 0.72) 0%,
+    rgba(8, 22, 38, 0.44) 64%,
+    rgba(8, 22, 38, 0.14) 100%
+  );
+  transition: opacity 280ms ease-out;
+}
+
+.composition {
+  display: grid;
+  grid-template-columns: minmax(190px, 240px) minmax(260px, 440px);
+  align-items: center;
+  gap: clamp(24px, 4.5vw, 56px);
+  max-width: 780px;
+  width: 100%;
+}
+
+.propStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+  transition:
+    opacity 340ms ease-out,
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.propSvg {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+  filter: drop-shadow(0 12px 24px rgba(4, 12, 24, 0.45));
+}
+
+.copyColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  transition:
+    opacity 360ms ease-out,
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title {
+  margin: 0 0 14px 0;
+  font-family: var(--font-next-display), Georgia, serif;
+  font-size: clamp(30px, 3vw, 44px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: #f6ecd5;
+  text-shadow: 0 2px 12px rgba(6, 18, 34, 0.72);
+}
+
+.dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-family: var(--font-next-serif), Georgia, serif;
+  font-size: clamp(18px, 1.45vw, 22px);
+  line-height: 1.45;
+  color: rgba(246, 236, 213, 0.92);
+  text-shadow: 0 1px 8px rgba(6, 18, 34, 0.72);
+}
+
+.availabilityNote {
+  margin: 0 0 22px 0;
+  font-family: var(--font-next-ui), sans-serif;
+  font-size: clamp(13px, 0.95vw, 15px);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(214, 171, 88, 0.9);
+  text-shadow: 0 1px 6px rgba(6, 18, 34, 0.75);
+}
+
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.actionButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px 6px 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-next-display), Georgia, serif;
+  font-size: clamp(20px, 1.55vw, 25px);
+  font-weight: 600;
+  color: #fff1ce;
+  cursor: pointer;
+  text-shadow: 0 1px 8px rgba(6, 18, 34, 0.75);
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+.actionButton:hover,
+.actionButton:focus-visible {
+  color: #d6ab58;
+  transform: translateX(5px);
+  outline: none;
+}
+
+.secondaryButton {
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-next-ui), sans-serif;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(246, 236, 213, 0.72);
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.secondaryButton:hover,
+.secondaryButton:focus-visible {
+  color: #fff1ce;
+  outline: none;
+}
+
+.verifiedLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-family: var(--font-next-ui), sans-serif;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #66bbd3;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* Subtle narrative idle motions */
+.compassWander {
+  animation: compass-wander 6.5s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.boltRoll {
+  animation: bolt-settle 3.2s ease-out forwards;
+}
+
+.stampSettle {
+  animation: stamp-settle 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gearSlow {
+  animation: gear-spin 18s linear infinite;
+}
+
+.gentleBob {
+  animation: gentle-bob 4.4s ease-in-out infinite;
+}
+
+.gentleFloat {
+  animation: gentle-float 5.2s ease-in-out infinite;
+}
+
+.bubbleDrift {
+  animation: bubble-drift 4.8s ease-in-out infinite;
+}
+
+@keyframes compass-wander {
+  0%, 100% { transform: rotate(125deg); }
+  35% { transform: rotate(205deg); }
+  70% { transform: rotate(95deg); }
+}
+
+@keyframes bolt-settle {
+  0% { transform: translateX(-14px) rotate(-18deg); }
+  100% { transform: translateX(0) rotate(0deg); }
+}
+
+@keyframes stamp-settle {
+  0% { transform: translate(124px, 108px) rotate(-20deg) scale(1.16); opacity: 0.4; }
+  100% { transform: translate(124px, 108px) rotate(-14deg) scale(1); opacity: 1; }
+}
+
+@keyframes gear-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes gentle-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes gentle-float {
+  0%, 100% { transform: translateY(0); opacity: 0.85; }
+  50% { transform: translateY(-5px); opacity: 1; }
+}
+
+@keyframes bubble-drift {
+  0%, 100% { transform: translateY(0); opacity: 0.75; }
+  50% { transform: translateY(-8px); opacity: 0.35; }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .composition {
+    grid-template-columns: minmax(136px, 178px) minmax(240px, 460px);
+    gap: clamp(18px, 3.8vw, 36px);
+    max-width: min(680px, 92dvw);
+  }
+
+  .propSvg {
+    max-width: 170px;
+  }
+
+  .title {
+    margin: 0 0 8px 0;
+    font-size: clamp(22px, 6dvh, 32px);
+  }
+
+  .dialogue {
+    gap: 4px;
+    margin-bottom: 10px;
+    font-size: clamp(14px, 3.9dvh, 17px);
+    line-height: 1.38;
+  }
+
+  .availabilityNote {
+    margin: 0 0 12px 0;
+    font-size: clamp(11px, 2.8dvh, 13px);
+  }
+
+  .actionButton {
+    font-size: clamp(17px, 4.4dvh, 21px);
+  }
+}
+
+@media (max-aspect-ratio: 1 / 1) {
+  .composition {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    justify-items: start;
+  }
+
+  .propSvg {
+    max-width: 170px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compassWander,
+  .boltRoll,
+  .stampSettle,
+  .gearSlow,
+  .gentleBob,
+  .gentleFloat,
+  .bubbleDrift {
+    animation: none !important;
+  }
+}

@@ -3,11 +3,7 @@
 import React, { useRef, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
-
-// ─── LIGHTING PRESETS ────────────────────────────────────────────────────────
-// Each rig defines a complete lighting setup for its world phase.
-// Transitions happen inside the WHITEOUT (invisible to the user).
+import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
 interface LightingPreset {
   ambientIntensity: number;
@@ -21,9 +17,9 @@ interface LightingPreset {
 }
 
 const SPACE_RIG: LightingPreset = {
-  ambientIntensity: 0.05,
-  ambientColor: new THREE.Color("#0a0a2a"),
-  dirIntensity: 2.2,
+  ambientIntensity: 0.08,
+  ambientColor: new THREE.Color("#0e1538"),
+  dirIntensity: 2.1,
   dirColor: new THREE.Color("#ffffff"),
   dirPosition: new THREE.Vector3(20, 15, 10),
   hemiIntensity: 0,
@@ -32,85 +28,107 @@ const SPACE_RIG: LightingPreset = {
 };
 
 const CLOUD_RIG: LightingPreset = {
-  ambientIntensity: 0.6,
-  ambientColor: new THREE.Color("#e8e0d0"),
-  dirIntensity: 0.8,
+  ambientIntensity: 0.55,
+  ambientColor: new THREE.Color("#e8e4dc"),
+  dirIntensity: 0.9,
   dirColor: new THREE.Color("#fff4e0"),
-  dirPosition: new THREE.Vector3(10, 20, 5),
-  hemiIntensity: 0.3,
+  dirPosition: new THREE.Vector3(15, 25, 10),
+  hemiIntensity: 0.35,
   hemiSkyColor: new THREE.Color("#c8daf0"),
-  hemiGroundColor: new THREE.Color("#8090a0"),
+  hemiGroundColor: new THREE.Color("#7088a0"),
 };
 
+// Motivated afternoon sunlight + sky/deep-sea bounce for clear ship form & clean white sails
 const OCEAN_RIG: LightingPreset = {
-  ambientIntensity: 1.15,
-  ambientColor: new THREE.Color("#d6ecff"),
-  dirIntensity: 2.4,
-  dirColor: new THREE.Color("#fffbf0"),
-  dirPosition: new THREE.Vector3(20, 60, 10),
-  hemiIntensity: 1.1,
-  hemiSkyColor: new THREE.Color("#b8e2ff"),
-  hemiGroundColor: new THREE.Color("#265e8a"),
+  ambientIntensity: 0.38,
+  ambientColor: new THREE.Color("#cfe6ff"),
+  dirIntensity: 2.25,
+  dirColor: new THREE.Color("#fff4df"),
+  dirPosition: new THREE.Vector3(48, 76, 40),
+  hemiIntensity: 0.95,
+  hemiSkyColor: new THREE.Color("#9ed4ff"),
+  hemiGroundColor: new THREE.Color("#144a7c"),
 };
 
-// ─── ENVIRONMENT CONTROLLER ─────────────────────────────────────────────────
+function createMutablePreset(src: LightingPreset): LightingPreset {
+  return {
+    ambientIntensity: src.ambientIntensity,
+    ambientColor: src.ambientColor.clone(),
+    dirIntensity: src.dirIntensity,
+    dirColor: src.dirColor.clone(),
+    dirPosition: src.dirPosition.clone(),
+    hemiIntensity: src.hemiIntensity,
+    hemiSkyColor: src.hemiSkyColor.clone(),
+    hemiGroundColor: src.hemiGroundColor.clone(),
+  };
+}
+
+// Reusable scratch target — zero per-frame allocations
+const _scratchTarget: LightingPreset = createMutablePreset(SPACE_RIG);
+
 export function EnvironmentController({
   phaseInfoRef,
-  descentDistanceRef,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
-  descentDistanceRef: MutableRefObject<number>;
+  descentDistanceRef?: MutableRefObject<number>;
 }) {
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
 
-  // Smooth interpolation state
-  const currentPreset = useRef<LightingPreset>({ ...SPACE_RIG });
+  const currentPreset = useRef<LightingPreset>(createMutablePreset(SPACE_RIG));
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
-    const dist = descentDistanceRef.current;
 
-    // Determine target preset based on phase
     let target: LightingPreset;
     if (phase === WorldPhase.SPACE || phase === WorldPhase.HIGH_ATMOSPHERE) {
       target = SPACE_RIG;
     } else if (phase === WorldPhase.WHITEOUT) {
-      // Crossfade from Space → Cloud during whiteout (invisible transition)
       target = CLOUD_RIG;
     } else if (phase === WorldPhase.BREAKTHROUGH) {
-      // Crossfade from Cloud → Ocean during breakthrough (visible but reads as
-      // "light changing as clouds thin" — physically correct)
       const t = phaseProgress;
-      target = {
-        ambientIntensity: THREE.MathUtils.lerp(CLOUD_RIG.ambientIntensity, OCEAN_RIG.ambientIntensity, t),
-        ambientColor: CLOUD_RIG.ambientColor.clone().lerp(OCEAN_RIG.ambientColor, t),
-        dirIntensity: THREE.MathUtils.lerp(CLOUD_RIG.dirIntensity, OCEAN_RIG.dirIntensity, t),
-        dirColor: CLOUD_RIG.dirColor.clone().lerp(OCEAN_RIG.dirColor, t),
-        dirPosition: CLOUD_RIG.dirPosition.clone().lerp(OCEAN_RIG.dirPosition, t),
-        hemiIntensity: THREE.MathUtils.lerp(CLOUD_RIG.hemiIntensity, OCEAN_RIG.hemiIntensity, t),
-        hemiSkyColor: CLOUD_RIG.hemiSkyColor.clone().lerp(OCEAN_RIG.hemiSkyColor, t),
-        hemiGroundColor: CLOUD_RIG.hemiGroundColor.clone().lerp(OCEAN_RIG.hemiGroundColor, t),
-      };
+      _scratchTarget.ambientIntensity = THREE.MathUtils.lerp(
+        CLOUD_RIG.ambientIntensity,
+        OCEAN_RIG.ambientIntensity,
+        t
+      );
+      _scratchTarget.ambientColor.copy(CLOUD_RIG.ambientColor).lerp(OCEAN_RIG.ambientColor, t);
+      _scratchTarget.dirIntensity = THREE.MathUtils.lerp(
+        CLOUD_RIG.dirIntensity,
+        OCEAN_RIG.dirIntensity,
+        t
+      );
+      _scratchTarget.dirColor.copy(CLOUD_RIG.dirColor).lerp(OCEAN_RIG.dirColor, t);
+      _scratchTarget.dirPosition.copy(CLOUD_RIG.dirPosition).lerp(OCEAN_RIG.dirPosition, t);
+      _scratchTarget.hemiIntensity = THREE.MathUtils.lerp(
+        CLOUD_RIG.hemiIntensity,
+        OCEAN_RIG.hemiIntensity,
+        t
+      );
+      _scratchTarget.hemiSkyColor.copy(CLOUD_RIG.hemiSkyColor).lerp(OCEAN_RIG.hemiSkyColor, t);
+      _scratchTarget.hemiGroundColor
+        .copy(CLOUD_RIG.hemiGroundColor)
+        .lerp(OCEAN_RIG.hemiGroundColor, t);
+      target = _scratchTarget;
     } else {
-      // OCEAN or FREE_ROAM
       target = OCEAN_RIG;
     }
 
-    // Smooth lerp toward target (frame-rate independent)
-    const lerpSpeed = 0.05;
     const c = currentPreset.current;
-    c.ambientIntensity = THREE.MathUtils.lerp(c.ambientIntensity, target.ambientIntensity, lerpSpeed);
-    c.ambientColor.lerp(target.ambientColor, lerpSpeed);
-    c.dirIntensity = THREE.MathUtils.lerp(c.dirIntensity, target.dirIntensity, lerpSpeed);
-    c.dirColor.lerp(target.dirColor, lerpSpeed);
-    c.dirPosition.lerp(target.dirPosition, lerpSpeed);
-    c.hemiIntensity = THREE.MathUtils.lerp(c.hemiIntensity, target.hemiIntensity, lerpSpeed);
-    c.hemiSkyColor.lerp(target.hemiSkyColor, lerpSpeed);
-    c.hemiGroundColor.lerp(target.hemiGroundColor, lerpSpeed);
+    const lambda = 4.0;
+    const alpha = 1 - Math.exp(-lambda * dt);
 
-    // Apply to lights
+    c.ambientIntensity = THREE.MathUtils.lerp(c.ambientIntensity, target.ambientIntensity, alpha);
+    c.ambientColor.lerp(target.ambientColor, alpha);
+    c.dirIntensity = THREE.MathUtils.lerp(c.dirIntensity, target.dirIntensity, alpha);
+    c.dirColor.lerp(target.dirColor, alpha);
+    c.dirPosition.lerp(target.dirPosition, alpha);
+    c.hemiIntensity = THREE.MathUtils.lerp(c.hemiIntensity, target.hemiIntensity, alpha);
+    c.hemiSkyColor.lerp(target.hemiSkyColor, alpha);
+    c.hemiGroundColor.lerp(target.hemiGroundColor, alpha);
+
     if (ambientRef.current) {
       ambientRef.current.intensity = c.ambientIntensity;
       ambientRef.current.color.copy(c.ambientColor);
@@ -129,14 +147,9 @@ export function EnvironmentController({
 
   return (
     <>
-      <ambientLight ref={ambientRef} intensity={0.05} color="#0a0a2a" />
-      <directionalLight ref={dirRef} intensity={2.2} color="#ffffff" position={[20, 15, 10]} />
-      <hemisphereLight
-        ref={hemiRef}
-        intensity={0}
-        color="#000000"
-        groundColor="#000000"
-      />
+      <ambientLight ref={ambientRef} intensity={0.08} color="#0e1538" />
+      <directionalLight ref={dirRef} intensity={2.1} color="#ffffff" position={[20, 15, 10]} />
+      <hemisphereLight ref={hemiRef} intensity={0} color="#000000" groundColor="#000000" />
     </>
   );
 }

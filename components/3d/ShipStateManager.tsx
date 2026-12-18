@@ -1,7 +1,6 @@
 "use client";
 
 import React, { createContext, useContext, useState, ReactNode } from "react";
-import * as THREE from "three";
 
 export type ShipStateName = "hero" | "voyage" | "skypiea" | "arsenal" | "projects" | "contact";
 

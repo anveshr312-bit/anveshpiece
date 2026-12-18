@@ -6,23 +6,38 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
+import { getShipWorldTransform } from "./WorldTrajectory";
+
+// Local Draco decoder — zero external gstatic network fetch
+useGLTF.setDecoderPath("/draco/");
+
+export const SUNNY_GLB_PATH = "/models/thousand_sunny_v1.glb";
 
 const SHIP_FINAL_POS = new THREE.Vector3(43, -1, -191.2);
-const SHIP_START_POS = new THREE.Vector3(100, -1, -250);
+const SHIP_START_POS = new THREE.Vector3(96, -1, -245);
 const SHIP_ROTATION = 5.7;
 const SHIP_SCALE = 0.004;
 
 export function SunnySystem({
   phaseInfoRef,
+  sailingProgressRef,
+  reducedMotion = false,
+  anisotropy = 4,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  sailingProgressRef?: MutableRefObject<number>;
+  reducedMotion?: boolean;
+  anisotropy?: number;
 }) {
-  const { scene } = useGLTF("/models/thousand_sunny.glb");
+  const { scene } = useGLTF(SUNNY_GLB_PATH);
   const shipRef = useRef<THREE.Group>(null);
   const currentPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
   const lastShipPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
+  const smoothedSailing = useRef(0);
+  const entryProgress = useRef(0);
+  const bobTimeRef = useRef(0);
 
-  // Optimize GLTF materials so the Thousand Sunny looks bright, crisp, and sun-kissed
+  // Calibrate GLB materials for crisp sunlight/shadow separation & warm natural timber/sails
   useEffect(() => {
     scene.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -31,72 +46,139 @@ export function SunnySystem({
         mesh.receiveShadow = false;
         if (mesh.material) {
           const mat = mesh.material as THREE.MeshStandardMaterial;
-          mat.roughness = 0.35;
-          mat.metalness = 0.0;
-          // Radiant warm emissive floor prevents dark muddy shadows in the bright anime atmosphere
-          mat.emissive = new THREE.Color("#4a3e2c");
-          mat.emissiveIntensity = 0.35;
-          mat.envMapIntensity = 1.8;
+          mat.roughness = 0.56;
+          mat.metalness = 0.04;
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0.0;
+          mat.envMapIntensity = 0.7;
           if (mat.map) {
             mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.map.anisotropy = anisotropy;
           }
           mat.needsUpdate = true;
         }
       }
     });
-  }, [scene]);
+    journeyManager.setSunnyReady(true, false);
+  }, [scene, anisotropy]);
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     if (!shipRef.current) return;
+    const dt = Math.min(delta, 0.1);
 
     const { phase } = phaseInfoRef.current;
     const journeyPhase = journeyManager.phase;
-    const t = state.clock.getElapsedTime();
 
     const shouldBeVisible =
       phase === WorldPhase.OCEAN ||
       phase === WorldPhase.FREE_ROAM ||
       journeyPhase === JourneyPhase.ASSEMBLY ||
-      journeyPhase === JourneyPhase.HERO_UI;
-    shipRef.current.visible = shouldBeVisible;
+      journeyPhase === JourneyPhase.MAIN_MENU ||
+      journeyPhase === JourneyPhase.DEPARTURE ||
+      journeyPhase === JourneyPhase.ENTERING_MIST ||
+      journeyPhase === JourneyPhase.PROLOGUE ||
+      journeyPhase === JourneyPhase.LEAVING_MIST ||
+      journeyPhase === JourneyPhase.EXPLORING ||
+      journeyPhase === JourneyPhase.DESTINATION_ENCOUNTER;
+
+    const fullyObscuredInPrologue =
+      journeyPhase === JourneyPhase.PROLOGUE && journeyManager.mistIntensity >= 0.95;
+
+    shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue;
 
     if (!shouldBeVisible) {
       currentPos.current.copy(SHIP_START_POS);
+      lastShipPos.current.copy(SHIP_START_POS);
+      entryProgress.current = 0;
+      smoothedSailing.current = 0;
       return;
     }
 
-    // Animate entry
-    if (
-      journeyPhase === JourneyPhase.ASSEMBLY ||
-      journeyPhase === JourneyPhase.HERO_UI ||
+    if (fullyObscuredInPrologue) {
+      return;
+    }
+
+    const motionMul = reducedMotion ? 0.25 : 1.0;
+    bobTimeRef.current += dt * motionMul;
+    const t = bobTimeRef.current;
+
+    const targetSailing = sailingProgressRef
+      ? sailingProgressRef.current
+      : journeyManager.sailingProgress;
+
+    // Snap immediately to target when returning to harbor or resuming Continue Voyage cleanly
+    if (journeyPhase === JourneyPhase.MAIN_MENU && journeyManager.returnToOriginPending) {
+      smoothedSailing.current = THREE.MathUtils.damp(smoothedSailing.current, 0, 7.5, dt);
+      if (Math.abs(smoothedSailing.current) < 0.0005) {
+        smoothedSailing.current = 0;
+        journeyManager.returnToOriginPending = false;
+      }
+    } else if (journeyPhase === JourneyPhase.LEAVING_MIST) {
+      smoothedSailing.current = targetSailing;
+    } else {
+      smoothedSailing.current = THREE.MathUtils.damp(
+        smoothedSailing.current,
+        targetSailing,
+        journeyPhase === JourneyPhase.DESTINATION_ENCOUNTER ? 2.4 : 3.4,
+        dt
+      );
+    }
+
+    let headingY = SHIP_ROTATION;
+    let bankRoll = 0;
+
+    if (journeyPhase === JourneyPhase.ASSEMBLY) {
+      entryProgress.current = THREE.MathUtils.damp(entryProgress.current, 1.0, 2.4, dt);
+      currentPos.current.lerpVectors(SHIP_START_POS, SHIP_FINAL_POS, entryProgress.current);
+    } else if (
+      journeyPhase === JourneyPhase.MAIN_MENU ||
+      journeyPhase === JourneyPhase.DEPARTURE ||
+      journeyPhase === JourneyPhase.ENTERING_MIST ||
+      journeyPhase === JourneyPhase.LEAVING_MIST ||
+      journeyPhase === JourneyPhase.EXPLORING ||
+      journeyPhase === JourneyPhase.DESTINATION_ENCOUNTER ||
       journeyPhase === JourneyPhase.FREE_ROAM ||
       phase === WorldPhase.FREE_ROAM
     ) {
-      currentPos.current.lerp(SHIP_FINAL_POS, 0.03);
+      const transform = getShipWorldTransform(smoothedSailing.current);
+      currentPos.current.copy(transform.position);
+      headingY = transform.rotationY;
+      bankRoll = transform.bankRoll;
     }
 
     shipRef.current.position.copy(currentPos.current);
     shipRef.current.scale.setScalar(SHIP_SCALE);
-    shipRef.current.rotation.y = SHIP_ROTATION;
+    shipRef.current.rotation.y = headingY;
 
-    // Idle bobbing
-    shipRef.current.position.y += Math.sin(t * 1.5) * 0.1;
-    shipRef.current.rotation.z = Math.sin(t * 1.0) * 0.02;
-    shipRef.current.rotation.x = Math.sin(t * 1.2) * 0.015;
-
-    // Write ship position & direction to shared state so OceanSystem can create wake
     const dx = currentPos.current.x - lastShipPos.current.x;
     const dz = currentPos.current.z - lastShipPos.current.z;
-    const speed = Math.sqrt(dx * dx + dz * dz) / Math.max(delta, 0.001);
+    const speed = Math.sqrt(dx * dx + dz * dz) / Math.max(dt, 0.001);
 
-    journeyManager.shipPosition.copy(currentPos.current);
-    journeyManager.shipMoving = speed > 2;
+    // Subtle, asynchronous wave buoyancy (heave + slight roll + pitch)
+    const pitchScale = 1.0 + Math.min(speed * 0.025, 0.5);
+    const heave =
+      (Math.sin(t * 1.35) * 0.14 + Math.sin(t * 2.15 + 0.7) * 0.04) * motionMul;
+    const roll =
+      (Math.sin(t * 0.88 + 0.4) * 0.015 + Math.sin(t * 1.47) * 0.005) * motionMul;
+    const pitch =
+      (Math.sin(t * 1.12) * 0.011 + Math.cos(t * 1.73) * 0.004) * pitchScale * motionMul;
 
-    // Update direction only when actually moving to avoid jitter
-    if (speed > 2) {
+    shipRef.current.position.y += heave;
+    shipRef.current.rotation.z = roll + bankRoll;
+    shipRef.current.rotation.x = pitch;
+
+    // Sync shared ship state for Ocean wake & listeners
+    journeyManager.shipPosition.x = currentPos.current.x;
+    journeyManager.shipPosition.y = currentPos.current.y;
+    journeyManager.shipPosition.z = currentPos.current.z;
+    journeyManager.shipMoving = speed > 0.5;
+    journeyManager.setSailingProgress(smoothedSailing.current, speed);
+
+    if (speed > 0.5) {
       const dirLen = Math.sqrt(dx * dx + dz * dz);
       if (dirLen > 0.001) {
-        journeyManager.shipDirection.set(dx / dirLen, dz / dirLen);
+        journeyManager.shipDirection.x = dx / dirLen;
+        journeyManager.shipDirection.y = dz / dirLen;
       }
     }
 
@@ -107,56 +189,7 @@ export function SunnySystem({
     <group renderOrder={1000}>
       <group ref={shipRef}>
         <primitive object={scene} scale={1} />
-
-        {/* --- DEDICATED SUNNY ANIME LIGHTING RIG --- */}
-        {/* Overhead Key Sunlight: bathes deck, sails, and masts with vibrant golden daylight */}
-        <pointLight
-          position={[0, 4500, 3000]}
-          intensity={3.8}
-          color="#fffaf0"
-          decay={0}
-        />
-
-        {/* Front Figurehead & Bow Light: illuminates the lion mane and front hull */}
-        <pointLight
-          position={[0, 1500, 4200]}
-          intensity={3.2}
-          color="#ffffff"
-          decay={0}
-        />
-
-        {/* Stern / Aft Fill: ensures rear railings, rudder, and cabin are crisp */}
-        <pointLight
-          position={[0, 3000, -3500]}
-          intensity={2.6}
-          color="#fff6e8"
-          decay={0}
-        />
-
-        {/* Port & Starboard Cross-Fills: eliminates murky dark shadows on either flank */}
-        <pointLight
-          position={[-3200, 2000, 500]}
-          intensity={2.2}
-          color="#ffffff"
-          decay={0}
-        />
-        <pointLight
-          position={[3200, 2000, 500]}
-          intensity={2.2}
-          color="#ffffff"
-          decay={0}
-        />
-
-        {/* Tropical Ocean Upward Bounce: vibrant sky-blue bounce from the sea onto the hull */}
-        <pointLight
-          position={[0, -1200, 500]}
-          intensity={2.4}
-          color="#85d4ff"
-          decay={0}
-        />
       </group>
     </group>
   );
 }
-
-useGLTF.preload("/models/thousand_sunny.glb");

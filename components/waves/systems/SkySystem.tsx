@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useRef, useMemo, MutableRefObject } from "react";
+import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
-// ─── DAY SKY DOME ────────────────────────────────────────────────────────────
 const SKY_VERT = `
   varying vec2 vUv;
   void main() {
@@ -14,21 +13,21 @@ const SKY_VERT = `
   }
 `;
 
+// Calibrated for ACESFilmicToneMapping + sRGB output:
+// rich daytime maritime sky that gives water Fresnel clean azure/cobalt tones.
 const SKY_FRAG = `
   varying vec2 vUv;
   uniform float uOpacity;
   void main() {
-    vec3 horizon = vec3(0.29, 0.78, 0.98);
-    vec3 mid     = vec3(0.10, 0.55, 0.95);
-    vec3 zenith  = vec3(0.01, 0.28, 0.75);
-    
-    // Convert 0-1 UV into a 0-1 range from equator (0) to pole (1)
-    // This perfectly mirrors the sky gradient to the bottom half of the sphere!
-    float h = abs(vUv.y - 0.5) * 2.0; 
-    
-    vec3 col = mix(horizon, mid, smoothstep(0.0, 0.4, h));
-    col = mix(col, zenith, smoothstep(0.4, 1.0, h));
-    
+    vec3 horizon = vec3(0.42, 0.76, 0.94);
+    vec3 mid     = vec3(0.09, 0.45, 0.85);
+    vec3 zenith  = vec3(0.02, 0.21, 0.58);
+
+    float h = abs(vUv.y - 0.5) * 2.0;
+
+    vec3 col = mix(horizon, mid, smoothstep(0.0, 0.38, h));
+    col = mix(col, zenith, smoothstep(0.38, 1.0, h));
+
     gl_FragColor = vec4(col, uOpacity);
   }
 `;
@@ -39,32 +38,40 @@ function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> })
   const uniforms = useMemo(() => ({ uOpacity: { value: 0 } }), []);
   const { camera } = useThree();
 
-  useFrame(() => {
-    if (!matRef.current || !meshRef.current) return;
+  useEffect(() => {
+    const mesh = meshRef.current;
+    return () => {
+      mesh?.geometry?.dispose();
+      matRef.current?.dispose();
+    };
+  }, []);
 
+  useFrame((_, delta) => {
+    if (!matRef.current || !meshRef.current) return;
+    const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
 
     let targetOpacity = 0;
     if (phase === WorldPhase.WHITEOUT) {
-      // Only start fading in after 50% of the whiteout phase, when clouds are dense
-      // enough to hide the transition behind the globe.
       if (phaseProgress > 0.5) {
-        targetOpacity = (phaseProgress - 0.5) * 2; // Scales 0 to 1 over the second half
+        targetOpacity = (phaseProgress - 0.5) * 2;
       }
     } else if (isPhaseAtLeast(phase, WorldPhase.BREAKTHROUGH)) {
       targetOpacity = 1;
     }
 
-    uniforms.uOpacity.value = THREE.MathUtils.lerp(uniforms.uOpacity.value, targetOpacity, 0.08);
-    meshRef.current.visible = uniforms.uOpacity.value > 0.01;
+    uniforms.uOpacity.value = THREE.MathUtils.damp(uniforms.uOpacity.value, targetOpacity, 5.0, dt);
+    const isVis = uniforms.uOpacity.value > 0.01;
+    meshRef.current.visible = isVis;
 
-    // Always keep sky dome centered on camera
-    meshRef.current.position.copy(camera.position);
+    if (isVis) {
+      meshRef.current.position.copy(camera.position);
+    }
   });
 
   return (
     <mesh ref={meshRef} scale={5000} renderOrder={-1} frustumCulled={false}>
-      <sphereGeometry args={[1, 32, 32]} />
+      <sphereGeometry args={[1, 24, 24]} />
       <shaderMaterial
         ref={matRef}
         vertexShader={SKY_VERT}
@@ -78,15 +85,20 @@ function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> })
   );
 }
 
-// ─── STAR FIELD ──────────────────────────────────────────────────────────────
-function StarField({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> }) {
+function StarField({
+  phaseInfoRef,
+  count = 2800,
+}: {
+  phaseInfoRef: MutableRefObject<PhaseInfo>;
+  count?: number;
+}) {
   const pointsRef = useRef<THREE.Points>(null);
   const matRef = useRef<THREE.PointsMaterial>(null);
 
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(5000 * 3);
-    for (let i = 0; i < 5000 * 3; i += 3) {
+    const pos = new Float32Array(count * 3);
+    for (let i = 0; i < count * 3; i += 3) {
       const phi = Math.random() * 2 * Math.PI;
       const theta = Math.acos(2 * Math.random() - 1);
       const r = 200 + Math.random() * 100;
@@ -96,22 +108,27 @@ function StarField({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo>
     }
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     return g;
-  }, []);
+  }, [count]);
 
-  useFrame(() => {
+  useEffect(() => {
+    return () => {
+      geo.dispose();
+      matRef.current?.dispose();
+    };
+  }, [geo]);
+
+  useFrame((_, delta) => {
     if (!matRef.current || !pointsRef.current) return;
-
+    const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
 
-    // Stars visible during SPACE and HIGH_ATMOSPHERE, fading during HIGH_ATMOSPHERE.
-    // Binary invisible at WHITEOUT.
     if (phase === WorldPhase.SPACE) {
       pointsRef.current.visible = true;
-      matRef.current.opacity = THREE.MathUtils.lerp(matRef.current.opacity, 1, 0.04);
+      matRef.current.opacity = THREE.MathUtils.damp(matRef.current.opacity, 1, 3.0, dt);
     } else if (phase === WorldPhase.HIGH_ATMOSPHERE) {
       pointsRef.current.visible = true;
       const target = 1 - phaseProgress;
-      matRef.current.opacity = THREE.MathUtils.lerp(matRef.current.opacity, target, 0.04);
+      matRef.current.opacity = THREE.MathUtils.damp(matRef.current.opacity, target, 3.0, dt);
     } else {
       pointsRef.current.visible = false;
       matRef.current.opacity = 0;
@@ -122,17 +139,26 @@ function StarField({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo>
     <points ref={pointsRef} geometry={geo}>
       <pointsMaterial
         ref={matRef}
-        size={0.6} color="white" sizeAttenuation transparent opacity={1}
+        size={0.65}
+        color="white"
+        sizeAttenuation
+        transparent
+        opacity={1}
       />
     </points>
   );
 }
 
-// ─── SKY SYSTEM ──────────────────────────────────────────────────────────────
-export function SkySystem({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> }) {
+export function SkySystem({
+  phaseInfoRef,
+  starsCount = 2800,
+}: {
+  phaseInfoRef: MutableRefObject<PhaseInfo>;
+  starsCount?: number;
+}) {
   return (
     <>
-      <StarField phaseInfoRef={phaseInfoRef} />
+      <StarField phaseInfoRef={phaseInfoRef} count={starsCount} />
       <DaySky phaseInfoRef={phaseInfoRef} />
     </>
   );

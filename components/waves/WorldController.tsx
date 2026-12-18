@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, MutableRefObject, useCallback } from "react";
+import React, { useRef, useState, useCallback, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CameraSystem } from "./systems/CameraSystem";
 import { SkySystem } from "./systems/SkySystem";
@@ -9,40 +9,68 @@ import { CloudSystem } from "./systems/CloudSystem";
 import { OceanSystem } from "./systems/OceanSystem";
 import { SunnySystem } from "./systems/SunnySystem";
 import { EnvironmentController } from "./systems/EnvironmentController";
-import { PostProcessingController } from "./systems/PostProcessingController";
 import { ReflectionTextSystem } from "./systems/ReflectionTextSystem";
 import { JourneyOrchestrator } from "./systems/JourneyOrchestrator";
-import {
-  WorldPhase,
-  PhaseInfo,
-  computeWorldPhase,
-} from "./systems/WorldPhase";
+import { QualityBudget } from "./systems/GraphicsQuality";
+import { WorldPhase, PhaseInfo, computeWorldPhase } from "./systems/WorldPhase";
+import { journeyManager } from "./systems/JourneyManager";
+
+class Tier2ErrorBoundary extends React.Component<
+  { children: React.ReactNode; onError?: () => void },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; onError?: () => void }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch() {
+    this.props.onError?.();
+  }
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
 
 export function WorldController({
   progressRef,
+  sailingProgressRef,
   isFreeRoam,
+  qualityBudget,
+  reducedMotion,
   onPhaseChange,
+  onMistExitComplete,
 }: {
   progressRef: MutableRefObject<number>;
+  sailingProgressRef: MutableRefObject<number>;
   isFreeRoam: boolean;
+  qualityBudget: QualityBudget;
+  reducedMotion: boolean;
   onPhaseChange?: (phase: WorldPhase, progress: number) => void;
+  onMistExitComplete?: (progress: number) => void;
 }) {
+  const [tier2Enabled, setTier2Enabled] = useState(false);
   const descentDistanceRef = useRef(120);
   const velocityRef = useRef(0);
   const phaseInfoRef = useRef<PhaseInfo>({
     phase: WorldPhase.SPACE,
     phaseProgress: 0,
-    phaseStartDist: 120,
-    phaseEndDist: 20,
+    phaseStartProgress: 0,
+    phaseEndProgress: 0.15,
   });
 
-  // Compute phase each frame and notify parent
+  const handleEnableTier2 = useCallback(() => {
+    setTier2Enabled(true);
+  }, []);
+
   useFrame(() => {
     const info = computeWorldPhase(progressRef.current, isFreeRoam);
     const prevPhase = phaseInfoRef.current.phase;
     phaseInfoRef.current = info;
 
-    // Notify page.tsx on phase change
     if (info.phase !== prevPhase && onPhaseChange) {
       onPhaseChange(info.phase, info.phaseProgress);
     }
@@ -50,45 +78,73 @@ export function WorldController({
 
   return (
     <>
-      <JourneyOrchestrator progressRef={progressRef} />
+      <JourneyOrchestrator
+        progressRef={progressRef}
+        sailingProgressRef={sailingProgressRef}
+        reducedMotion={reducedMotion}
+        onEnableTier2={handleEnableTier2}
+        onMistExitComplete={onMistExitComplete}
+      />
+
       <CameraSystem
         progressRef={progressRef}
+        sailingProgressRef={sailingProgressRef}
         isFreeRoam={isFreeRoam}
         descentDistanceRef={descentDistanceRef}
         velocityRef={velocityRef}
         phaseInfoRef={phaseInfoRef}
+        reducedMotion={reducedMotion}
       />
 
-      {/* Phase-gated lighting rigs — replaces static ambientLight + directionalLight */}
-      <EnvironmentController
+      <EnvironmentController phaseInfoRef={phaseInfoRef} />
+
+      {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds */}
+      <GlobeSystem
         phaseInfoRef={phaseInfoRef}
-        descentDistanceRef={descentDistanceRef}
+        segments={qualityBudget.globeSegments}
+        anisotropy={qualityBudget.anisotropy}
       />
-
-      {/* All visual systems — they read phaseInfoRef to control their own visibility */}
-      <GlobeSystem phaseInfoRef={phaseInfoRef} />
-      <SkySystem phaseInfoRef={phaseInfoRef} />
+      <SkySystem phaseInfoRef={phaseInfoRef} starsCount={qualityBudget.starsCount} />
       <CloudSystem
         phaseInfoRef={phaseInfoRef}
+        sailingProgressRef={sailingProgressRef}
         velocityRef={velocityRef}
-        descentDistanceRef={descentDistanceRef}
+        maxSegments={qualityBudget.cloudSegments}
+        oceanCloudDensity={qualityBudget.oceanCloudDensity}
       />
-      <OceanSystem
-        isFreeRoam={isFreeRoam}
-        phaseInfoRef={phaseInfoRef}
-        velocityRef={velocityRef}
-        descentDistanceRef={descentDistanceRef}
-      />
-      <React.Suspense fallback={null}>
-        <SunnySystem phaseInfoRef={phaseInfoRef} />
-        <ReflectionTextSystem phaseInfoRef={phaseInfoRef} />
-      </React.Suspense>
 
-      {/* Post-processing — bloom, exposure, CA, vignette */}
-      <PostProcessingController
-        phaseInfoRef={phaseInfoRef}
-        velocityRef={velocityRef}
-      />
+      {/* Tier 2: Progressive Hero Ocean, Sunny & Reflected Title */}
+      {tier2Enabled && (
+        <Tier2ErrorBoundary
+          onError={() => {
+            journeyManager.setSunnyReady(true, true);
+            journeyManager.setTitleReady(true);
+            journeyManager.setOceanReady(true);
+          }}
+        >
+          <OceanSystem
+            isFreeRoam={isFreeRoam}
+            phaseInfoRef={phaseInfoRef}
+            velocityRef={velocityRef}
+            waterResolution={qualityBudget.waterResolution}
+            anisotropy={qualityBudget.anisotropy}
+            reducedMotion={reducedMotion}
+          />
+          <React.Suspense fallback={null}>
+            <SunnySystem
+              phaseInfoRef={phaseInfoRef}
+              sailingProgressRef={sailingProgressRef}
+              reducedMotion={reducedMotion}
+              anisotropy={qualityBudget.anisotropy}
+            />
+            <ReflectionTextSystem
+              phaseInfoRef={phaseInfoRef}
+              sailingProgressRef={sailingProgressRef}
+              anisotropy={qualityBudget.anisotropy}
+            />
+          </React.Suspense>
+        </Tier2ErrorBoundary>
+      )}
     </>
   );
 }
