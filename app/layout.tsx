@@ -31,6 +31,13 @@ const barlowCondensed = localFont({
 export const metadata: Metadata = {
   title: "Anvesh Rathore | One Piece Portfolio",
   description: "Sailing toward the version of myself I haven’t discovered yet.",
+  icons: {
+    icon: [
+      { url: "/favicon-light.png", media: "(prefers-color-scheme: light)", sizes: "192x192", type: "image/png" },
+      { url: "/favicon-dark.png", media: "(prefers-color-scheme: dark)", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {
