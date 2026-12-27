@@ -303,7 +303,7 @@ function Nearby({spot,phase,quality,still}:{
   useFrame(({camera})=>{
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
-    const next=!active||d>1030?0:d<(quality.tier==="low"?260:440)?2:1;
+    const next=!active||d>1050?0:d<(quality.tier==="low"?260:440)?2:1;
     if(next!==lod)setLod(next);
   });
   return lod?<Landmark spot={spot} close={lod===2} still={still}/>:null;

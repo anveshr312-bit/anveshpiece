@@ -32,6 +32,7 @@ const dynamicOceanPuffs = OCEAN_CLOUDS.puffs.map((puff) => ({
 }));
 
 const FOG_COLOR_WHITE = new THREE.Color("#c2d8ea");
+const SEA_HAZE = new THREE.Color(.42,.76,.94);
 const FOG_COLOR_WARM = new THREE.Color("#bcd7e6");
 const FOG_COLOR_MIST_SKY = new THREE.Color("#9cc2dc");
 const FOG_COLOR_MIST_DEEP = new THREE.Color("#163452");
@@ -125,13 +126,16 @@ export function CloudSystem({
       targetFar = THREE.MathUtils.lerp(FOG_FAR_DENSE, FOG_FAR_DISABLED, thinning);
       targetColor = FOG_COLOR_WARM;
     } else if (phase === WorldPhase.OCEAN || phase === WorldPhase.FREE_ROAM) {
+      targetNear = 240;
+      targetFar = 980;
+      targetColor = SEA_HAZE;
       // Mist is driven explicitly by JourneyManager (Departure -> Mist -> Prologue -> Leaving Mist),
       // NEVER automatically at sailing midpoint cycle = 0.50.
       const mist = journeyManager.mistIntensity;
       if (mist > 0.004) {
         const shaped = Math.pow(mist, 1.15);
-        targetNear = THREE.MathUtils.lerp(FOG_NEAR_DISABLED, 12, shaped);
-        targetFar = THREE.MathUtils.lerp(FOG_FAR_DISABLED, 118, shaped);
+        targetNear = THREE.MathUtils.lerp(targetNear, 12, shaped);
+        targetFar = THREE.MathUtils.lerp(targetFar, 118, shaped);
         _scratchMistColor.copy(FOG_COLOR_MIST_SKY).lerp(FOG_COLOR_MIST_DEEP, shaped * 0.72);
         targetColor = _scratchMistColor;
       }
