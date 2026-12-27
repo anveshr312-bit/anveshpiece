@@ -9,7 +9,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead")];
+  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead" || p.id==="loguetown")];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf" | "neon";
@@ -160,6 +160,27 @@ function egghead(v:Village) {
   v.put("neon","#72ecff",0,5,0,30.2,1,30.2);
 }
 
+function loguetown(v:Village) {
+  v.beach(32);
+  v.put("block","#d7af84",0,2.4,0,40,.4,39);
+  for(let i=-3;i<=3;i++){
+    v.house(6*i,2.5,-15,1.3,roofs[i+3&3]);
+    for(const s of [-1,1]) {
+      if(Math.abs(i)<3) v.house(21*s,2.5,6*i,1.28,roofs[i+4&3]);
+    }
+  }
+  for(const s of [-1,1]){
+    v.put("block",wood,s*15,2,29,4,1.3,21);
+    for(let j=0;j<5;j++) v.put("drum",wood,s*15+2,1,20+j*4,.55,5,.55);
+    v.tree(s*11,2.5,11,1.9);
+    v.put("block",cream,s*13,11,-14,6,17,6);
+    v.put("cone","#357984",s*13,23,-14,5,10,5,Math.PI/4);
+  }
+  v.put("block","#9a6551",0,5,1,18,5,11);
+  scaffold(v,1,7.5);
+  for(let i=0;i<8;i++) v.put("block","#d59864",0,3+i*.6,14-i,6,1,1.25);
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -208,6 +229,7 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     if(spot.id==="water-7") waterSeven(v);
     if(spot.id==="marineford") marineford(v);
     if(spot.id==="egghead") egghead(v);
+    if(spot.id==="loguetown") loguetown(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
