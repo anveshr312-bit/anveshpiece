@@ -17,7 +17,9 @@ function patchMaritimeWaterShader(water: Water) {
 
   mat.uniforms.uShipPos = { value: new THREE.Vector3(43, -1, -191.2) };
   mat.uniforms.uShipDir = { value: new THREE.Vector2(-0.55, 0.83) };
-  mat.uniforms.uWake = { value: 0 };
+  mat.uniforms.uTrail = { value: Array.from({length: 32}, () => new THREE.Vector3(0,0,5)) };
+  mat.uniforms.uTrailCount = { value: 0 };
+  mat.uniforms.uBounds = { value: new THREE.Vector4() };
   mat.uniforms.uShipActive = { value: 0.0 };
 
   // Match declarations independently of minification. Commit all edits together.
@@ -48,7 +50,9 @@ function patchMaritimeWaterShader(water: Water) {
     .replace("modelViewMatrix * vec4( position, 1.0 )", "viewMatrix * worldPosition");
 
   const declared = source.replace(alphaDecl, `uniform float alpha;
-uniform float uWake;
+uniform vec3 uTrail[32];
+uniform int uTrailCount;
+uniform vec4 uBounds;
 varying vec2 vSlope;
 varying float vHeight;
 uniform vec3 uShipPos;
@@ -56,7 +60,7 @@ uniform vec2 uShipDir;
 uniform float uShipActive;`
   );
 
-  // Inject ship Kelvin V-wake + hull waterline contact disturbance onto surfaceNormal
+  // Hull contact belongs to the hull; older foam stays fixed in world space.
   const rippled = declared.replace(normal,
     `$&
     float detailFade = 1.0 - smoothstep(125.0, 430.0, length(cameraPosition - worldPosition.xyz));
@@ -68,7 +72,6 @@ uniform float uShipActive;`
     surfaceNormal.xz *= gain;
     surfaceNormal.xz += swell * .032 - vSlope;
 
-    // === SHIP V-WAKE & HULL CONTACT ===
     vec2 toFrag = worldPosition.xz - uShipPos.xz;
     float shipDist = length(toFrag);
     vec2 fragDir = toFrag / max(shipDist, 0.001);
@@ -83,20 +86,7 @@ uniform float uShipActive;`
     float foamBreakup = clamp(0.4 + noise.y * 1.8 + .18 * sin(shipDist * 1.45 - time * 4.2 + noise.x * 9.), 0.0, 1.0);
     float hullRim = hullRimBand * foamBreakup;
 
-    float behindMask = smoothstep(2.0, 9.0, alongDist);
-    float distFade = exp(-shipDist * 0.045);
-    float idealPerpDist = alongDist * 0.354;
-    float armWidth = 1.8 + alongDist * 0.09;
-    float onArm = exp(-(perpDist - idealPerpDist) * (perpDist - idealPerpDist) / max(armWidth * armWidth, 1.0));
-    float centerWake = exp(-perpDist * perpDist / max(2.8 + alongDist * 0.18, 1.0));
-
-    float wakeStrength = behindMask * distFade * uShipActive * uWake;
-    float centerRipple = sin(alongDist * 0.8 - time * 10.0) * centerWake * 0.10;
-    float armRipple = sin(shipDist * 1.8 - time * 8.5) * onArm * 0.08;
-    float contactRipple = sin(hullEllip * 14.0 - time * 4.5) * hullRim * 0.06;
-    float totalRipple = (centerRipple + armRipple) * wakeStrength + contactRipple;
-
-    surfaceNormal.xz += fragDir * totalRipple;
+    surfaceNormal.xz += fragDir * sin(hullEllip * 14.0 - time * 4.5) * hullRim * .06;
     surfaceNormal = normalize(surfaceNormal);`
   );
 
@@ -126,10 +116,32 @@ uniform float uShipActive;`
     bodyColor = mix(bodyColor,crest,smoothstep(.25,.98,band)*.74);
     float lip = vHeight + .75*fleck;
     float cap = (.32*step(1.06,lip) + .68*step(1.20,lip)) * detailFade;
-    float wakeFoam = clamp(hullRim * 0.14 + (centerWake * 0.08 + onArm * 0.06) * wakeStrength, 0.0, 0.18);
+    float wakeFoam = 0.;
+    if (uTrailCount > 1 && all(greaterThanEqual(seaUV,uBounds.xy)) && all(lessThanEqual(seaUV,uBounds.zw))) {
+      float nearest = 1e6;
+      float age = 4.;
+      for (int i=1; i<32; ++i) {
+        if (i >= uTrailCount) break;
+        vec3 a = uTrail[i-1], b = uTrail[i];
+        vec2 v = b.xy-a.xy;
+        vec2 q = seaUV-a.xy;
+        float h = clamp(dot(q,v)/max(dot(v,v),.0001),0.,1.);
+        vec2 offset = q-h*v;
+        float d2 = dot(offset,offset);
+        if (d2 < nearest) {
+          nearest = d2;
+          age = mix(a.z,b.z,h);
+        }
+      }
+      float width = 2.8 + age * 2.7;
+      float edge = sqrt(nearest)/width + fleck*.46;
+      float froth = step(.22,edge+noise.r*.6+fleck);
+      wakeFoam = (1.-smoothstep(.93,1.,edge)) * (1.-smoothstep(.1,4.,age))
+        * (.34 + .56*froth) * uShipActive;
+    }
     vec3 waterBody = bodyColor + diffuseLight * vec3(0.04, 0.10, 0.16);
     waterBody *= 1.0 - 0.33 * uShipActive * (1.0 - smoothstep(0.84, 1.36, hullEllip));
-    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam * 2.6 + wakeStrength * onArm * foamBreakup * .52
+    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .36
       + cap, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody += vec3(1.,.84,.55) * glitter * .65;
@@ -308,9 +320,35 @@ export function OceanSystem({
     }
 
     const sailingSpeed = Math.abs(journeyManager.sailingVelocity || 0);
-    mat.uniforms.uWake.value = THREE.MathUtils.damp(
-      mat.uniforms.uWake.value, Math.min(sailingSpeed / 16, 1), 4, dt
-    );
+    const trail: THREE.Vector3[] = mat.uniforms.uTrail.value;
+    const bounds: THREE.Vector4 = mat.uniforms.uBounds.value;
+    let count = mat.uniforms.uTrailCount.value as number;
+    for (let i=0; i<count; i++) trail[i].z += delta;
+    while (count && trail[count-1].z >= 4) count--;
+    const pos = journeyManager.shipPosition;
+    const dir = journeyManager.shipDirection;
+    const sx = pos.x - dir.x * 9;
+    const sz = pos.z - dir.y * 9;
+    // Do not connect discontinuities on menu return, teleport or resume.
+    if (journeyManager.phase !== JourneyPhase.EXPLORING ||
+        (count && Math.hypot(sx-trail[0].x, sz-trail[0].y) > 160)) count = 0;
+    if (journeyManager.phase === JourneyPhase.EXPLORING && sailingSpeed > .5) {
+      if (!count || count === 1 || trail[1].z >= .12) {
+        count = Math.min(count+1,32);
+        for (let i=count-1; i>0; i--) trail[i].copy(trail[i-1]);
+        if (count>1) trail[1].z = delta;
+      }
+      trail[0].set(sx,sz,0);
+    }
+    bounds.set(Infinity,Infinity,-Infinity,-Infinity);
+    for (let i=0; i<count; i++) {
+      const {x,y} = trail[i];
+      bounds.x = Math.min(bounds.x,x-20);
+      bounds.y = Math.min(bounds.y,y-20);
+      bounds.z = Math.max(bounds.z,x+20);
+      bounds.w = Math.max(bounds.w,y+20);
+    }
+    mat.uniforms.uTrailCount.value = count;
     const motionFactor = reducedMotion ? 0.3 : 1.0;
     const waveFlowSpeed = (0.18 + Math.min(sailingSpeed * 0.06, 0.32)) * motionFactor;
     if (mat.uniforms.uSeaTime) mat.uniforms.uSeaTime.value = clock.elapsedTime * motionFactor;
