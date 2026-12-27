@@ -138,7 +138,7 @@ export function getCameraWorldTransform(
   const distFromHero = Math.min(normT, 1.0 - normT);
 
   // Smooth blend weight for Hero harbor framing (1.0 at Hero, 0.0 out in open sea)
-  const heroWeight = Math.max(0, 1.0 - distFromHero * 7.5);
+  const heroWeight = Math.max(0, 1.0 - distFromHero * 16.5);
   const wHero = heroWeight * heroWeight * (3 - 2 * heroWeight); // smoothstep
 
   // Blend angles, not opposite offsets: the camera must never pass through the ship.

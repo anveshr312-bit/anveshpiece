@@ -9,7 +9,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead" || p.id==="loguetown" || p.id==="skypiea" || p.id==="fishman-island")];
+  ...ports];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf" | "neon";
@@ -215,6 +215,23 @@ function coral(v:Village) {
   v.put("surf","#97fff6",0,.5,0,31,31,1);
 }
 
+function wreck(v:Village) {
+  v.put("surf","#deffff",0,.9,0,27,27,1);
+  for(let i=0;i<15;i++){
+    const a=i*2.4, h=6+5*Math.sin(i);
+    v.put("round","#566479",21*Math.sin(a),1,18*Math.cos(a),5,h,5,a,.22);
+  }
+  v.put("block","#68362a",0,2,0,24,7,9,.1,.27);
+  for(let i=-5;i<=5;i++)
+    v.put("block",wood,i*2,5+i*.55,4,1,7,1,.1,.19);
+  v.put("block",wood,3,12,0,1,26,1,0,-.42);
+  v.put("block",wood,6,18,0,16,.8,.8,0,.25);
+  for(let i=0;i<7;i++) v.put("block",cream,i+6,15+i*.51,1,.91,6-(i%3),.3,0,-.35);
+  // Crooked question mark over the solitary gull.
+  for(let i=0;i<9;i++)v.put("round",gold,9+Math.sin(i*.55)*1.6,20-Math.cos(i*.55)*1.7,7,.67,.67,.67);
+  v.put("round",gold,9,16.5,7,.7,.7,.7);
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -266,10 +283,12 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     if(spot.id==="loguetown") loguetown(v);
     if(spot.id==="skypiea") skypiea(v);
     if(spot.id==="fishman-island") coral(v);
+    if(spot.id==="lost-navigation") wreck(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
     {batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts}/>)}
+    {spot.id==="lost-navigation" && <Gulls count={1} still/>}
     {spot.id==="home" && <>
       <Windmill x={-12} still={still}/><Windmill x={12} still={still}/>
       {close && <Gulls still={still} count={3}/>}
