@@ -82,9 +82,9 @@ uniform float uShipActive;`
 
     // Tight waterline foam rim broken up by surface waves (avoids flat soft oval halo)
     float hullEllip = length(vec2((alongDist + .55) / 9.45, perpDist / 5.55));
-    float hullRimBand = exp(-56.25 * (hullEllip - 1.0) * (hullEllip - 1.0)) * uShipActive;
+    float hullRimBand = exp(-108.0 * (hullEllip - 1.0) * (hullEllip - 1.0)) * uShipActive;
     float foamBreakup = clamp(0.4 + noise.y * 1.8 + .18 * sin(shipDist * 1.45 - time * 4.2 + noise.x * 9.), 0.0, 1.0);
-    float hullRim = hullRimBand * (.44 + .56 * foamBreakup);
+    float hullRim = hullRimBand * (.12 + .88 * foamBreakup);
 
     surfaceNormal.xz += fragDir * sin(hullEllip * 14.0 - time * 4.5) * hullRim * .06;
     surfaceNormal = normalize(surfaceNormal);`
@@ -115,7 +115,9 @@ uniform float uShipActive;`
     vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.3,.12,band));
     bodyColor = mix(bodyColor,crest,smoothstep(.25,.98,band)*.74);
     float lip = vHeight + .75*fleck;
-    float cap = (.32*step(1.06,lip) + .68*step(1.20,lip)) * detailFade;
+    float harbor = 1. - smoothstep(110.,190.,length(seaUV - vec2(0.,-216.)));
+    bodyColor = mix(bodyColor,vec3(.008,.106,.25),harbor*.53);
+    float cap = (1.-.94*harbor) * (.32*step(1.06,lip) + .68*step(1.20,lip)) * detailFade;
     float wakeFoam = 0.;
     if (uTrailCount > 1 && all(greaterThanEqual(seaUV,uBounds.xy)) && all(lessThanEqual(seaUV,uBounds.zw))) {
       float nearest = 1e6;
@@ -141,7 +143,7 @@ uniform float uShipActive;`
     }
     vec3 waterBody = bodyColor + diffuseLight * vec3(0.04, 0.10, 0.16);
     waterBody *= 1.0 - 0.68 * uShipActive * (1.0 - smoothstep(1.04, 1.52, hullEllip));
-    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .98
+    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .74
       + cap, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody += vec3(1.,.84,.55) * glitter * .65;

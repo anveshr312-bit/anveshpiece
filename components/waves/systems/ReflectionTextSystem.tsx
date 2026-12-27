@@ -24,7 +24,7 @@ export function ReflectionTextSystem({
   const meshRef = useRef<THREE.Mesh>(null);
   const materialRef = useRef<THREE.MeshBasicMaterial>(null);
   const opacityRef = useRef(0);
-  const scaleRef = useRef(1.24);
+  const scaleRef = useRef(.77);
   const texture = useTexture(TITLE_REFLECTION_PATH);
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function ReflectionTextSystem({
     journeyManager.setTitleReady(true);
   }, [texture, anisotropy]);
 
-  useFrame((_, delta) => {
+  useFrame(({size}, delta) => {
     if (!groupRef.current || !meshRef.current || !materialRef.current) return;
     const dt = Math.min(delta, 0.1);
 
@@ -44,7 +44,9 @@ export function ReflectionTextSystem({
     const journeyPhase = journeyManager.phase;
 
     let targetOpacity = 0;
-    let targetScale = 1.24;
+    const portrait = size.height > size.width;
+    const targetScale = portrait ? .91 : size.width < 900 ? .72 : .79;
+    groupRef.current.position.set(portrait ? -6 : size.width < 1050 ? 6 : 1, 79.06, portrait ? -344 : -301);
 
     if (
       journeyPhase === JourneyPhase.ASSEMBLY ||
@@ -55,7 +57,7 @@ export function ReflectionTextSystem({
       phase === WorldPhase.FREE_ROAM
     ) {
       targetOpacity = 1.0;
-      targetScale = 1.0;
+
 
       const sailing = sailingProgressRef ? sailingProgressRef.current : 0;
       const cycle = ((sailing % 1.0) + 1.0) % 1.0;
@@ -90,9 +92,9 @@ export function ReflectionTextSystem({
   return (
     <group
       ref={groupRef}
-      position={[9.28, 79.06, -286.67]}
+      position={[-3, 79.06, -301]}
       rotation={[0.95, 0, 0.06]}
-      scale={[1.15, -1.15, 1.15]}
+      scale={[1, -1, 1]}
     >
       <mesh ref={meshRef} name="ReflectionTitleMesh" visible={false}>
         <planeGeometry args={[WIDTH, HEIGHT]} />
@@ -105,6 +107,13 @@ export function ReflectionTextSystem({
           side={THREE.DoubleSide}
           toneMapped={false}
           color={TITLE_COLOR}
+          onBeforeCompile={shader => {
+            shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+              #include <map_fragment>
+              float rim = texture2D(map, vMapUv + vec2(.002,-.008)).a;
+              diffuseColor.rgb *= mix(vec3(.67,.8,.92),vec3(1.23),rim);
+            `);
+          }}
         />
       </mesh>
     </group>
