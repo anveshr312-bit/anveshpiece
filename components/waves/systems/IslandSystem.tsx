@@ -9,7 +9,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports.filter(p=>p.id==="water-7")];
+  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford")];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf";
@@ -105,6 +105,41 @@ function waterSeven(v:Village) {
   }
 }
 
+function scaffold(v:Village,z:number,base:number) {
+  for(const x of [-5,5]) for(const dz of [-2,2]) {
+    v.put("block",wood,x,base+6,z+dz,.9,12,.9);
+    v.put("block",wood,x,base+4,z+dz,.55,11,.55,0,x*.13);
+  }
+  v.put("block","#663325",0,base+9,z,13,1,7);
+  v.put("block",wood,0,base+13,z,12,.75,.75);
+  for(const x of [-3,3]) v.put("block",gold,x,base+12,z,.25,2,.25);
+}
+
+function marineford(v:Village) {
+  // Two arms of a fortified harbour leave the centre open to the sea.
+  for(let i=0;i<=24;i++){
+    const a=(i/24-.5)*Math.PI*1.47;
+    const x=Math.sin(a)*31,z=-Math.cos(a)*31;
+    v.put("drum","#bafaff",x,0,z,8,1.4,8);
+    v.put("block","#9baec3",x,4,z,6.6,14,12,-a);
+    v.put("block",cream,x,11,z,6.8,1.5,12.4,-a);
+    v.put("block","#718ca9",x,13,z,3,3,11,-a);
+    if(i%4===0) {
+      v.put("drum","#d9e4ef",x,7,z,7,19,7);
+      v.put("cone","#244577",x,19,z,10,6,10,Math.PI/4);
+    }
+  }
+  v.put("block","#b8cdda",0,5,-14,48,15,30);
+  for(let i=0;i<3;i++){
+    const w=42-10*i, y=16+9*i;
+    v.put("block","#fff7e6",0,y,-13,w,9,16);
+    for(let j=-2;j<=2;j++) v.put("block","#182e4d",j*w/6,y,-4.8,2,4,.5);
+    v.put("cone","#19385d",0,y+7,-13,w*.89,9,19,Math.PI/4);
+    for(const sign of [-1,1]) v.put("block","#234467",sign*w*.52,y+4,-5,8,1.6,12,0,sign*.38);
+  }
+  scaffold(v,4,5);
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -151,6 +186,7 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     const v=new Village(close);
     if(spot.id==="home") foosha(v);
     if(spot.id==="water-7") waterSeven(v);
+    if(spot.id==="marineford") marineford(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
