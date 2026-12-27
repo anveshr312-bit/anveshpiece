@@ -9,10 +9,10 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford")];
+  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead")];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
-type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf";
+type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf" | "neon";
 type Part = { matrix: THREE.Matrix4; color: THREE.Color };
 
 // One draw call per primitive family, including trees and buildings.
@@ -140,6 +140,26 @@ function marineford(v:Village) {
   scaffold(v,4,5);
 }
 
+function egghead(v:Village) {
+  v.beach(31);
+  v.put("drum","#768fa8",0,3,0,30,4,30);
+  v.put("hill","#fffdf6",0,4,0,19,28,19);
+  // Follow the curvature of the shell with an irregular split.
+  for(let i=0;i<38;i++){
+    const h=i*.69, x=2.4*Math.sin(i*.48)+.7*Math.sin(i*.86);
+    const z=19*Math.sqrt(Math.max(0,1-(h/28)**2-(x/19)**2));
+    v.put("block","#314265",x,4+h,z,1.65,1.4,1.1,0,-.62*Math.cos(i*.48));
+  }
+  for(let i=0;i<7;i++){
+    const a=(i-3)*.72, h=30+8*Math.cos(i*3),x=24*Math.sin(a),z=-24*Math.cos(a);
+    v.put("drum","#dae7f2",x,h/2,z,2.4,h,2.4);
+    v.put("round","#e95f91",x,h,z,4,7,4);
+    v.put("drum","#4857be",x,h-2,z,6,2,6);
+    v.put("neon","#77ffff",x,h-.7,z,6.1,.85,6.1);
+  }
+  v.put("neon","#72ecff",0,5,0,30.2,1,30.2);
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -151,10 +171,10 @@ function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   },[parts]);
   return <instancedMesh ref={ref} args={[undefined,undefined,parts.length]}>
     {shape==="block"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
-      shape==="drum"?<cylinderGeometry args={[1,1,1,20]}/>:
+      shape==="drum"||shape==="neon"?<cylinderGeometry args={[1,1,1,20]}/>:
       shape==="surf"?<ringGeometry args={[.89,1,40]} />:
       <icosahedronGeometry args={[1,shape==="hill"?2:0]}/>}
-    <meshStandardMaterial flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
+    <meshStandardMaterial emissive={shape==="neon"?"#53dffa":"#000000"} flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
   </instancedMesh>;
 }
 
@@ -187,6 +207,7 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     if(spot.id==="home") foosha(v);
     if(spot.id==="water-7") waterSeven(v);
     if(spot.id==="marineford") marineford(v);
+    if(spot.id==="egghead") egghead(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
