@@ -25,10 +25,12 @@ const SKY_FRAG = `
 
     float h = abs(vUv.y - 0.5) * 2.0;
 
-    vec3 col = mix(horizon, mid, smoothstep(0.0, 0.38, h));
-    col = mix(col, zenith, smoothstep(0.38, 1.0, h));
+    vec3 col = mix(horizon, mid, smoothstep(0.0, 0.068, h));
+    col = mix(col, zenith, smoothstep(0.068, 0.52, h));
 
     gl_FragColor = vec4(col, uOpacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -66,6 +68,7 @@ function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> })
 
     if (isVis) {
       meshRef.current.position.copy(camera.position);
+      meshRef.current.scale.setScalar((camera as THREE.PerspectiveCamera).far * .85);
     }
   });
 

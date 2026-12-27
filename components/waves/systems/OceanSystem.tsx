@@ -137,7 +137,7 @@ uniform float uShipActive;`
       + smoothstep(.38,.54,vHeight) * smoothstep(.06,.35,noise.x) * detailFade * .26, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody += vec3(1.,.84,.55) * glitter * .65;
-    waterBody = mix(waterBody,vec3(.42,.67,.86),smoothstep(180.,1100.,distance)*.8);
+
 
     // Preserve bright reflected artwork (ANVESH title & sunny sails) clearly above sky background
     float reflLuma = dot(reflectionSample, vec3(0.299, 0.587, 0.114));
@@ -145,7 +145,8 @@ uniform float uShipActive;`
     float finalReflectance = mix(skyReflectance, 0.94, brightFeature);
 
     vec3 reflectedColor = reflectionSample + specularLight * mix(0.22, 0.08, brightFeature);
-    vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);`;
+    vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
+    albedo = mix(albedo, vec3(.42,.76,.94), smoothstep(240.,980.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
   mat.needsUpdate = true;

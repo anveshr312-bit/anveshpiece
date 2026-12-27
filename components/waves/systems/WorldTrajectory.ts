@@ -129,57 +129,23 @@ export function getCameraWorldTransform(
   const heroWeight = Math.max(0, 1.0 - distFromHero * 7.5);
   const wHero = heroWeight * heroWeight * (3 - 2 * heroWeight); // smoothstep
 
-  // Gaze target (lookAt):
-  // At Hero, looks 43 units left of ship to frame title reflection on water.
-  // During voyage, centers on the ship and sweeps dynamically across the viewport,
-  // allowing the ship to naturally traverse substantial screen space!
-  const lookAtLateral = THREE.MathUtils.lerp(
-    HERO_LOOKAT_OFFSET.x, // -43 at Hero
-    Math.sin(normT * Math.PI * 2) * 18.0, // sweeps smoothly across voyage
-    1.0 - wHero
-  );
-
-  const lookAtForward = THREE.MathUtils.lerp(
-    HERO_LOOKAT_OFFSET.z, // 41.2 at Hero
-    shipTangent ? shipTangent.z * 7.0 : 0,
-    1.0 - wHero
-  );
-
-  // Subtle elevation dip during the misty midpoint
+  // Blend angles, not opposite offsets: the camera must never pass through the ship.
+  const yaw = shipTangent ? Math.atan2(-shipTangent.x, -shipTangent.z) : 0;
+  const orbit = yaw * (1 - wHero);
+  const radius = THREE.MathUtils.lerp(130 - Math.cos(normT * Math.PI * 2) * 12,
+    Math.hypot(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z), wHero);
+  const bearing = orbit + Math.atan2(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z) * wHero;
   const dip = Math.sin(normT * Math.PI) * 18;
 
-  // Camera chase offset:
-  // At Hero: (-43, 101, 101.2) -> produces exact (0, 100, -90)
-  // During voyage: Camera elevation and distance modulate so the ship visibly grows in foreground
-  // and recedes toward the horizon as it navigates deep water!
-  const camChaseX = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.x, // -43 at Hero
-    -Math.sin(normT * Math.PI * 2) * 24.0,
-    1.0 - wHero
-  );
-
-  const camChaseY = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.y, // 101 at Hero
-    110 - dip,
-    1.0 - wHero
-  );
-
-  const camChaseZ = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.z, // 101.2 at Hero
-    115 - Math.cos(normT * Math.PI * 2) * 28.0,
-    1.0 - wHero
-  );
-
   _camPos.set(
-    shipPosition.x + camChaseX,
-    shipPosition.y + camChaseY,
-    shipPosition.z + camChaseZ
+    shipPosition.x + radius * Math.sin(bearing),
+    shipPosition.y + THREE.MathUtils.lerp(30 - dip * .2, HERO_CAM_OFFSET.y, wHero),
+    shipPosition.z + radius * Math.cos(bearing)
   );
-
   _lookAt.set(
-    shipPosition.x + lookAtLateral,
-    shipPosition.y + THREE.MathUtils.lerp(8, HERO_LOOKAT_OFFSET.y, wHero),
-    shipPosition.z + lookAtForward
+    shipPosition.x + (HERO_LOOKAT_OFFSET.x * Math.cos(orbit) + HERO_LOOKAT_OFFSET.z * Math.sin(orbit)) * wHero,
+    shipPosition.y + THREE.MathUtils.lerp(10, HERO_LOOKAT_OFFSET.y, wHero * wHero),
+    shipPosition.z + (HERO_LOOKAT_OFFSET.z * Math.cos(orbit) - HERO_LOOKAT_OFFSET.x * Math.sin(orbit)) * wHero
   );
 
   return {
