@@ -81,10 +81,10 @@ uniform float uShipActive;`
     float perpDist = abs(dot(toFrag, perpDir));
 
     // Tight waterline foam rim broken up by surface waves (avoids flat soft oval halo)
-    float hullEllip = length(vec2(alongDist / 8.8, perpDist / 4.1));
-    float hullRimBand = exp(-90.25 * (hullEllip - 1.0) * (hullEllip - 1.0)) * uShipActive;
+    float hullEllip = length(vec2((alongDist + .55) / 9.45, perpDist / 5.55));
+    float hullRimBand = exp(-56.25 * (hullEllip - 1.0) * (hullEllip - 1.0)) * uShipActive;
     float foamBreakup = clamp(0.4 + noise.y * 1.8 + .18 * sin(shipDist * 1.45 - time * 4.2 + noise.x * 9.), 0.0, 1.0);
-    float hullRim = hullRimBand * foamBreakup;
+    float hullRim = hullRimBand * (.44 + .56 * foamBreakup);
 
     surfaceNormal.xz += fragDir * sin(hullEllip * 14.0 - time * 4.5) * hullRim * .06;
     surfaceNormal = normalize(surfaceNormal);`
@@ -140,8 +140,8 @@ uniform float uShipActive;`
         * (.34 + .56*froth) * uShipActive;
     }
     vec3 waterBody = bodyColor + diffuseLight * vec3(0.04, 0.10, 0.16);
-    waterBody *= 1.0 - 0.33 * uShipActive * (1.0 - smoothstep(0.84, 1.36, hullEllip));
-    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .36
+    waterBody *= 1.0 - 0.68 * uShipActive * (1.0 - smoothstep(1.04, 1.52, hullEllip));
+    waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .98
       + cap, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody += vec3(1.,.84,.55) * glitter * .65;

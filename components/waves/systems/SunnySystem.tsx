@@ -59,10 +59,14 @@ export function SunnySystem({
                 "#include <begin_vertex>",
                 `#include <begin_vertex>
                  float span = max(0.,1.-pow(abs(position.x)/1640.,2.));
-                 transformed.y += span * sin(position.z*.006 + uWind*1.7) * 29.;`
+                 transformed.y += span * (90. * sin(position.z*.006 + uWind*1.7) + 20. * sin(position.x*.009 + uWind*3.6));`
               );
             };
             mat.needsUpdate = true;
+          }
+          if (mat.map && mat.map.colorSpace !== THREE.SRGBColorSpace) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.map.needsUpdate = true;
           }
           if (!mat.roughnessMap) mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.26, 0.94);
           if (mat.map && mat.map.anisotropy !== anisotropy) {
@@ -173,12 +177,11 @@ export function SunnySystem({
     const c = Math.cos(headingY), s = Math.sin(headingY);
     shipRef.current.rotation.order = "YXZ";
     const pitchScale = 1.0 + Math.min(speed * 0.025, 0.5);
-    const heave =
-      sea.height;
+    const heave = sea.height;
     const roll =
-      (sea.dx * c - sea.dz * s) * .75 * motionMul;
+      (sea.dx * c - sea.dz * s) * .95 * motionMul;
     const pitch =
-      -(sea.dx * s + sea.dz * c) * .48 * pitchScale * motionMul;
+      -(sea.dx * s + sea.dz * c) * .68 * pitchScale * motionMul;
 
     shipRef.current.position.y += heave;
     shipRef.current.rotation.z = roll + bankRoll;
@@ -191,13 +194,9 @@ export function SunnySystem({
     journeyManager.shipMoving = speed > 0.5;
     journeyManager.setSailingProgress(smoothedSailing.current, speed);
 
-    if (speed > 0.5) {
-      const dirLen = Math.sqrt(dx * dx + dz * dz);
-      if (dirLen > 0.001) {
-        journeyManager.shipDirection.x = dx / dirLen;
-        journeyManager.shipDirection.y = dz / dirLen;
-      }
-    }
+    // Ship-local +Z is forward, including when scrolling backwards or at rest.
+    journeyManager.shipDirection.x = s;
+    journeyManager.shipDirection.y = c;
 
     if (spray.current) {
       const power = reducedMotion ? 0 : Math.min(1, speed / 14);
@@ -211,7 +210,8 @@ export function SunnySystem({
           const scatter = .5 + .5 * Math.sin(i * 87);
           drops[i*3] = (i%2 ? 1 : -1) * (2.1 + age * (2 + scatter*3));
           drops[i*3+1] = power * (1 + scatter * 2) * 4 * age * (1-age);
-          drops[i*3+2] = 8 - age * (6 + scatter * 4);
+          // Local -Y before the GLB root rotation, measured to the figurehead.
+          drops[i*3+2] = 2968.1 * SHIP_SCALE - age * (6 + scatter * 4);
         }
         spray.current.geometry.attributes.position.needsUpdate = true;
       }
@@ -225,7 +225,12 @@ export function SunnySystem({
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[drops,3]} />
         </bufferGeometry>
-        <pointsMaterial size={.38} color="#defaff" transparent opacity={.68} depthWrite={false} />
+        <pointsMaterial size={.65} color="#defaff" transparent opacity={.85} depthWrite={false}
+          onBeforeCompile={shader => {
+            shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
+              `diffuseColor.a *= 1. - smoothstep(.18,.5,length(gl_PointCoord - .5));
+               #include <opaque_fragment>`);
+          }} />
       </points>
       <group ref={shipRef}>
         <primitive object={scene} scale={1} />
