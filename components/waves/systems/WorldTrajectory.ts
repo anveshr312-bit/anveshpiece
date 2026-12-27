@@ -146,7 +146,7 @@ export function getCameraWorldTransform(
   const port = ports.find(p=>Math.abs(normT-p.mid)<.04);
   const approach = port ? 1 - THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),0,.04) : 0;
   const orbit = yaw * (1 - wHero);
-  const radius = THREE.MathUtils.lerp(130 + 32*approach - Math.cos(normT * Math.PI * 2) * 12,
+  const radius = THREE.MathUtils.lerp(130 + (port?.id === "skypiea" ? 76 : 32)*approach - Math.cos(normT * Math.PI * 2) * 12,
     Math.hypot(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z), wHero);
   const bearing = orbit + Math.atan2(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z) * wHero;
   const dip = Math.sin(normT * Math.PI) * 18;
@@ -163,6 +163,7 @@ export function getCameraWorldTransform(
   );
 
   if(port){
+    if (port.id==="skypiea") _lookAt.y += approach * 16;
     const pan=approach * port.side * 31;
     _lookAt.x += Math.cos(orbit)*pan;
     _lookAt.z -= Math.sin(orbit)*pan;
