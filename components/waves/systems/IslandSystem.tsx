@@ -2,12 +2,14 @@
 
 import React, { MutableRefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { ports } from "./WorldTrajectory";
 import { useFrame } from "@react-three/fiber";
 import type { QualityBudget } from "./GraphicsQuality";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
-const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 }];
+const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
+  ...ports.filter(p=>p.id==="water-7")];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf";
@@ -70,6 +72,39 @@ function foosha(v:Village) {
   }
 }
 
+function waterSeven(v:Village) {
+  v.beach(32);
+  for(let i=0;i<3;i++){
+    const r=30-i*7, y=3+6*i;
+    v.put("drum","#fff9e4",0,y,0,r,6,r);
+    v.put("drum","#5cd5e2",0,y+3,0,r+.1,.7,r+.1);
+    const n=20-i*4;
+    for(let k=0;k<n;k++){
+      const a=k/n*Math.PI*2;
+      if(k%(n/4)!==0) v.house((r-3)*Math.sin(a),y+3,(r-3)*Math.cos(a),1.12,roofs[k%4]);
+    }
+    for(const side of [-1,1]){
+      v.put("block","#48cbef",0,y,side*r,4,7,1);
+      v.put("block","#48cbef",side*r,y,0,1,7,4);
+    }
+  }
+  // The central fountain spills over a raised stone cup.
+  v.put("drum",cream,0,23,0,3,11,3);
+  v.put("drum",cream,0,28,0,8,2,8);
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    for(let j=0;j<9;j++){
+      const r=j*1.5;
+      v.put("round","#72eaff",r*Math.sin(a),29+9*Math.sin(j*.5),r*Math.cos(a),1.2,2.7,1.2);
+    }
+  }
+  for(const side of [-1,1]){
+    v.put("block",wood,side*23,10,17,2,21,2);
+    v.put("block",gold,side*26,20,17,17,1.6,1.6,0,.28*side);
+    v.put("block",wood,side*33,18,17,.4,9,.4);
+  }
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -115,6 +150,7 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
   const batches=useMemo(()=>{
     const v=new Village(close);
     if(spot.id==="home") foosha(v);
+    if(spot.id==="water-7") waterSeven(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>

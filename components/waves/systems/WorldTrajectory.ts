@@ -1,5 +1,6 @@
 "use client";
 
+import { DESTINATIONS } from "@/lib/journey/destinations";
 import * as THREE from "three";
 
 // ─── CLOSED-WORLD TRAJECTORY DEFINITION ─────────────────────────────────────
@@ -36,6 +37,17 @@ export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
   "catmullrom",
   0.5 // Centripetal parameterization for smooth curvature with no loops
 );
+
+// Landmark coordinates share the trajectory's arc-length parameter.
+export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
+  if (!progressRange) return [];
+  const [start,end]=progressRange, mid=(start+end)/2;
+  const p=worldTrajectorySpline.getPointAt(mid);
+  const dir=worldTrajectorySpline.getTangentAt(mid);
+  const side=id==="fishman-island" || id==="lost-navigation" ? 1 : -1;
+  return [{id,start,mid,end,side,x:p.x-dir.z*side*66,z:p.z+dir.x*side*66,
+    yaw:Math.atan2(-dir.x,-dir.z)}];
+});
 
 // Reusable scratch vectors to prevent GC pressure in useFrame
 const _pos = new THREE.Vector3();
@@ -131,8 +143,10 @@ export function getCameraWorldTransform(
 
   // Blend angles, not opposite offsets: the camera must never pass through the ship.
   const yaw = shipTangent ? Math.atan2(-shipTangent.x, -shipTangent.z) : 0;
+  const port = ports.find(p=>Math.abs(normT-p.mid)<.04);
+  const approach = port ? 1 - THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),0,.04) : 0;
   const orbit = yaw * (1 - wHero);
-  const radius = THREE.MathUtils.lerp(130 - Math.cos(normT * Math.PI * 2) * 12,
+  const radius = THREE.MathUtils.lerp(130 + 32*approach - Math.cos(normT * Math.PI * 2) * 12,
     Math.hypot(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z), wHero);
   const bearing = orbit + Math.atan2(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z) * wHero;
   const dip = Math.sin(normT * Math.PI) * 18;
@@ -147,6 +161,12 @@ export function getCameraWorldTransform(
     shipPosition.y + THREE.MathUtils.lerp(10, HERO_LOOKAT_OFFSET.y, wHero * wHero),
     shipPosition.z + (HERO_LOOKAT_OFFSET.z * Math.cos(orbit) - HERO_LOOKAT_OFFSET.x * Math.sin(orbit)) * wHero
   );
+
+  if(port){
+    const pan=approach * port.side * 31;
+    _lookAt.x += Math.cos(orbit)*pan;
+    _lookAt.z -= Math.sin(orbit)*pan;
+  }
 
   return {
     position: _camPos,
