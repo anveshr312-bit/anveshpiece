@@ -1,0 +1,144 @@
+"use client";
+
+import React, { MutableRefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
+import type { QualityBudget } from "./GraphicsQuality";
+import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
+
+type Spot = { id: string; x: number; z: number; yaw: number };
+const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 }];
+const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
+const roofs = [tile, "#319591", gold, "#295990"];
+type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf";
+type Part = { matrix: THREE.Matrix4; color: THREE.Color };
+
+// One draw call per primitive family, including trees and buildings.
+class Village {
+  batches = new Map<Shape, Part[]>();
+  constructor(readonly detailed: boolean) {}
+  put(shape: Shape, color: string, x: number, y: number, z: number,
+      w: number, h: number, d: number, yaw = 0, tilt = 0) {
+    const matrix = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0,yaw,tilt,"YXZ"));
+    if (shape==="surf") matrix.makeRotationX(-Math.PI/2);
+    matrix.scale(new THREE.Vector3(w,h,d)).setPosition(x,y,z);
+    if (!this.batches.has(shape)) this.batches.set(shape,[]);
+    this.batches.get(shape)!.push({matrix,color:new THREE.Color(color)});
+  }
+  beach(r: number) {
+    this.put("surf","#d6ffff",0,.5,0,r+2,r+2,1);
+    this.put("drum","#ffd583",0,-.6,0,r,5,r);
+    this.put("drum","#87c542",0,1.6,0,r*.89,1.5,r*.89);
+  }
+  house(x:number, y:number, z:number, s:number, roof:string) {
+    this.put("block",cream,x,y+1.65*s,z,4*s,3.3*s,3.6*s);
+    this.put("cone",roof,x,y+4.3*s,z,3.65*s,2.5*s,3.5*s,Math.PI/4);
+    if (!this.detailed) return;
+    this.put("block",wood,x,y+s,z+1.82*s,s,2*s,.2);
+    for (const side of [-1,1]) this.put("block","#255171",x+side*1.26*s,y+1.9*s,z+1.83*s,.76*s,s,.2);
+    this.put("block",wood,x+s,y+4.2*s,z-.6*s,.6*s,2.2*s,.65*s);
+  }
+  tree(x:number,y:number,z:number,s:number) {
+    this.put("drum",wood,x,y+1.5*s,z,.35*s,3*s,.35*s);
+    this.put("round",x>0?"#389153":"#4ca536",x,y+4*s,z,1.9*s,2.7*s,1.9*s);
+    if (this.detailed) this.put("round","#95cd49",x+.1,y+5.5*s,z,1.4*s,1.6*s,1.4*s);
+  }
+}
+
+function foosha(v:Village) {
+  v.beach(22);
+  v.put("hill","#408e47",3,1,-9,16,15,11);
+  v.put("hill","#7eba40",-9,1,-5,10,7,10);
+  for(let i=0;i<(v.detailed?34:12);i++){
+    const a=i*2.4, r=Math.sqrt((i*13%37)/37);
+    const x=14*r*Math.sin(a),z=9*r*Math.cos(a);
+    v.tree(x+3,1+15*Math.sqrt(1-r*r),z-9,.62+.3*Math.sin(i));
+  }
+  for(let i=0;i<6;i++) v.house(-14+5.3*i,2.3,6+3*Math.sin(i*1.7),.94,roofs[i%4]);
+  // Makino's waterfront tavern, striped canopy and barrel sign.
+  v.house(-3,2.3,14,1.52,tile);
+  for(let i=-3;i<=3;i++) v.put("block",i%2?cream:tile,i-3,5.6,17.6,1,.35,2);
+  v.put("drum",wood,1.3,4,17,1,2.8,1);
+  v.put("drum",gold,1.3,4,17,1.04,.42,1.04);
+  for(const x of [-12,12]){
+    v.put("drum",cream,x,7,0,2.4,11,2.4);
+    v.put("cone",tile,x,14,0,4,4,4,Math.PI/4);
+  }
+  for(let i=0;i<20;i++){
+    v.put("block",i%2?"#d79457":"#efb36d",6,2,19+i*1.75,4,.5,1.65);
+    if(i%4===0) for(const x of [4,8]) v.put("drum",wood,x,.4,19+i*1.75,.36,6,.36);
+  }
+}
+
+function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
+  const ref=useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(()=>{
+    const mesh=ref.current!;
+    parts.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)});
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+    mesh.computeBoundingSphere();
+  },[parts]);
+  return <instancedMesh ref={ref} args={[undefined,undefined,parts.length]}>
+    {shape==="block"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
+      shape==="drum"?<cylinderGeometry args={[1,1,1,20]}/>:
+      shape==="surf"?<ringGeometry args={[.89,1,40]} />:
+      <icosahedronGeometry args={[1,shape==="hill"?2:0]}/>}
+    <meshStandardMaterial flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
+  </instancedMesh>;
+}
+
+function Windmill({x,still}:{x:number;still:boolean}) {
+  const rotor=useRef<THREE.Group>(null);
+  useFrame((_,dt)=>{if(rotor.current && !still) rotor.current.rotation.z+=dt*.48});
+  return <group position={[x,11,2.8]} ref={rotor}>
+    {[0,1,2,3].map(i=><group key={i} rotation-z={i*Math.PI/2}>
+      <mesh position={[0,3,0]}><boxGeometry args={[.3,6,.35]}/><meshBasicMaterial color={wood}/></mesh>
+      <mesh position={[.65,4,.2]}><boxGeometry args={[1.2,4,.1]}/><meshBasicMaterial color={cream}/></mesh>
+    </group>)}
+  </group>;
+}
+
+function Gulls({still,count}:{still:boolean;count:number}) {
+  const flock=useRef<THREE.Group>(null);
+  useFrame((_,dt)=>{if(flock.current&&!still) flock.current.rotation.y+=dt*.33});
+  return <group ref={flock} position={[0,13,8]}>
+    {Array.from({length:count},(_,i)=><group key={i} position={[9-i*4,i*1.5,7+i*3]}>
+      {[-1,1].map(s=><mesh key={s} rotation-z={s*.42} position={[s*.62,0,0]}>
+        <boxGeometry args={[1.45,.19,.44]}/><meshBasicMaterial color="white"/>
+      </mesh>)}
+    </group>)}
+  </group>;
+}
+
+function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
+  const batches=useMemo(()=>{
+    const v=new Village(close);
+    if(spot.id==="home") foosha(v);
+    return Array.from(v.batches);
+  },[spot,close]);
+  return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
+    {batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts}/>)}
+    {spot.id==="home" && <>
+      <Windmill x={-12} still={still}/><Windmill x={12} still={still}/>
+      {close && <Gulls still={still} count={3}/>}
+    </>}
+  </group>;
+}
+
+function Nearby({spot,phase,quality,still}:{
+  spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;
+}) {
+  const [lod,setLod]=useState(0);
+  useFrame(({camera})=>{
+    const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
+    const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
+    const next=!active||d>1030?0:d<(quality.tier==="low"?260:440)?2:1;
+    if(next!==lod)setLod(next);
+  });
+  return lod?<Landmark spot={spot} close={lod===2} still={still}/>:null;
+}
+
+export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {
+  return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} {...props}/>)}</>;
+}

@@ -3,6 +3,7 @@
 import React, { useRef, useState, useCallback, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { CameraSystem } from "./systems/CameraSystem";
+import { IslandSystem } from "./systems/IslandSystem";
 import { SkySystem } from "./systems/SkySystem";
 import { GlobeSystem } from "./systems/GlobeSystem";
 import { CloudSystem } from "./systems/CloudSystem";
@@ -122,6 +123,7 @@ export function WorldController({
             journeyManager.setOceanReady(true);
           }}
         >
+          <IslandSystem phase={phaseInfoRef} quality={qualityBudget} still={reducedMotion} />
           <OceanSystem
             isFreeRoam={isFreeRoam}
             phaseInfoRef={phaseInfoRef}
