@@ -60,7 +60,7 @@ uniform float uShipActive;`
   const rippled = declared.replace(normal,
     `$&
     float detailFade = 1.0 - smoothstep(125.0, 430.0, length(cameraPosition - worldPosition.xyz));
-    float gain = mix(0.23, 0.59, detailFade);
+    float gain = mix(0.18, 0.38, detailFade);
     vec2 swell = vec2(
       sin(dot(worldPosition.xz, vec2(.078, .046)) + time * 1.3),
       cos(dot(worldPosition.xz, vec2(-.055, .107)) - time * 1.6)
@@ -111,30 +111,26 @@ uniform float uShipActive;`
     float theta = clamp(dot(eyeDirection, surfaceNormal), 0.0, 1.0);
     float rf0 = 0.035;
     float fresnel = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 4.2 );
-    float skyReflectance = clamp(fresnel * 0.62, 0.035, 0.52);
+    float skyReflectance = clamp(fresnel * 0.48, 0.035, 0.36);
 
-    // Multi-scale maritime color depth (linear space calibrated to #103D70 -> #1763A2 -> #248BC2)
-    float swellA = sin(worldPosition.x * 0.011 + worldPosition.z * 0.008 + time * 0.18);
-    float swellB = cos(worldPosition.x * 0.006 - worldPosition.z * 0.013 - time * 0.12);
-    float depthMix = clamp(0.5 + 0.26 * swellA + 0.16 * swellB + 0.10 * swell.x * swell.y, 0.0, 1.0);
-
-    vec3 deepWater = vec3(0.006, 0.044, 0.155);    // ~#103D70
-    vec3 midOcean  = vec3(0.011, 0.118, 0.345);    // ~#1763A2
-    vec3 azureTint = vec3(0.022, 0.245, 0.510);    // ~#248BC2
-    vec3 crestAqua = vec3(0.110, 0.440, 0.590);    // ~#66BBD3
-    vec3 foamWhite = vec3(0.660, 0.840, 0.860);    // ~#D8EEF0
-
-    float slopeSun = clamp(dot(surfaceNormal, normalize(sunDirection)) * 0.75 + 0.25, 0.0, 1.0);
-    vec3 bodyColor = mix(deepWater, midOcean, depthMix);
-    bodyColor = mix(bodyColor, azureTint, smoothstep(0.45, 0.92, slopeSun) * 0.52);
-
-    // Subtle azure crest & crisp broken waterline/wake foam
-    float crestFactor = smoothstep(0.76, 0.97, slopeSun) * 0.22;
+    // Two independently moving scales break up the cel bands at the crests.
+    vec2 seaUV = worldPosition.xz;
+    float fleck = texture2D(normalSampler, seaUV * .014 + vec2(.05,-.03)*time).x
+                + texture2D(normalSampler, seaUV.yx * .043 - vec2(.09,.04)*time).y - 1.;
+    float band = vHeight + .28 * fleck;
+    vec3 trough = vec3(.006,.056,.22);
+    vec3 lagoon = vec3(.008,.225,.47);
+    vec3 crest = vec3(.018,.56,.63);
+    vec3 foamWhite = vec3(.78,.98,1.);
+    vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.3,.12,band));
+    bodyColor = mix(bodyColor,crest,smoothstep(.25,.98,band)*.74);
+    float lip = vHeight + .75*fleck;
+    float cap = (.32*step(1.06,lip) + .68*step(1.20,lip)) * detailFade;
     float wakeFoam = clamp(hullRim * 0.14 + (centerWake * 0.08 + onArm * 0.06) * wakeStrength, 0.0, 0.18);
-    vec3 waterBody = mix(bodyColor, crestAqua, crestFactor) + diffuseLight * vec3(0.04, 0.10, 0.16);
+    vec3 waterBody = bodyColor + diffuseLight * vec3(0.04, 0.10, 0.16);
     waterBody *= 1.0 - 0.33 * uShipActive * (1.0 - smoothstep(0.84, 1.36, hullEllip));
     waterBody = mix(waterBody, foamWhite, clamp(wakeFoam * 2.6 + wakeStrength * onArm * foamBreakup * .52
-      + smoothstep(.38,.54,vHeight) * smoothstep(.06,.35,noise.x) * detailFade * .26, 0., .85));
+      + cap, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody += vec3(1.,.84,.55) * glitter * .65;
 

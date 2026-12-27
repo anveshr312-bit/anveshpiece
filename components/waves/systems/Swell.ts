@@ -3,8 +3,9 @@ import * as THREE from "three";
 // Directional wave vectors (radians per world unit), amplitude and angular speed.
 // Generate both the GPU displacement and CPU buoyancy from one spectrum.
 const waves = [
-  [.116, .068, .31, 1.15],
-  [-.092, .183, .17, 1.42],
+  [.045, .026, .85, .85],
+  [.116, .068, .45, 1.15],
+  [-.092, .183, .22, 1.42],
   [.29, -.155, .08, 1.8],
 ];
 
@@ -31,7 +32,7 @@ void wave(vec2 p, vec2 k, float a, float w, inout vec3 shift, inout vec2 slope) 
 }
 void applySwell(vec2 p, inout vec3 shift, inout vec2 slope) {
   ${waves.map(([x,z,a,w]) => `wave(p,vec2(${x},${z}),${a},${w},shift,slope);`).join("\n")}
-  float fade = 1. - smoothstep(105.,310.,length(p-cameraPosition.xz));
+  float fade = 1. - smoothstep(200.,600.,length(p-cameraPosition.xz));
   shift *= fade;
   slope *= fade;
 }
@@ -41,7 +42,7 @@ void applySwell(vec2 p, inout vec3 shift, inout vec2 slope) {
 export function oceanGrid(n: number) {
   const grid = new THREE.PlaneGeometry(2,2,n,n);
   const pos = grid.attributes.position;
-  const stretch = (v: number) => 144*v + 4856*Math.pow(v,15);
+  const stretch = (v: number) => 168*v + 4832*Math.pow(v,19);
   for (let i=0; i<pos.count; i++) {
     pos.setXY(i,stretch(pos.getX(i)),stretch(pos.getY(i)));
   }
