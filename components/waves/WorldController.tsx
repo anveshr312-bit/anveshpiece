@@ -100,13 +100,13 @@ export function WorldController({
       <EnvironmentController phaseInfoRef={phaseInfoRef} />
 
       {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds */}
-      <GlobeSystem
+      <GlobeSystem reducedMotion={reducedMotion}
         phaseInfoRef={phaseInfoRef}
         segments={qualityBudget.globeSegments}
         anisotropy={qualityBudget.anisotropy}
       />
       <SkySystem phaseInfoRef={phaseInfoRef} starsCount={qualityBudget.starsCount} />
-      <CloudSystem
+      <CloudSystem reducedMotion={reducedMotion}
         phaseInfoRef={phaseInfoRef}
         sailingProgressRef={sailingProgressRef}
         velocityRef={velocityRef}

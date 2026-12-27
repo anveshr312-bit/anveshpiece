@@ -70,7 +70,7 @@ function CloudWallInner({
 
     if (velocityRef && isVis) {
       const speed = Math.abs(velocityRef.current);
-      const stretch = 1 + speed * 0.15;
+      const stretch = 1 + Math.min(speed * 0.05, .12);
       groupRef.current.scale.set(1, 1, stretch);
     }
 
@@ -115,7 +115,7 @@ function CloudWallInner({
             color={p.color ?? "#ffffff"}
             speed={p.speed ?? 0.05}
             concentrate={p.concentrate ?? "inside"}
-            opacity={0.48}
+            opacity={0.33}
             fade={10}
           />
         ))}

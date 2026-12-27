@@ -37,11 +37,11 @@ const GLOBE_FRAG = `
     vec3 sun = normalize(vec3(-0.82, 0.42, 0.36 + .09*sin(uOrbit)));
     float light = smoothstep(-0.18, 0.68, dot(n, sun));
     float rim = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.1);
-    vec3 col = texture2D(uMap, vUv).rgb * mix(0.24, 1.58, light);
+    vec3 col = texture2D(uMap, vUv, smoothstep(.0008,.003,length(fwidth(vUv))) * .95).rgb * mix(0.24, 1.58, light);
     col += vec3(0.095, 0.34, 0.73) * rim * (0.3 + light);
     vec2 p = vec2(n.x+uOrbit*.023,n.y)*vec2(9.,17.);
     float cloud = mist(p+mist(p*.8))*.68 + mist(p*3.5)*.32;
-    col = mix(col,vec3(.97,.96,1.),smoothstep(.54,.86,cloud)*.37*light);
+    col = mix(col,vec3(.97,.96,1.),smoothstep(.54,.86,cloud)*.105*light*(1.-smoothstep(.16,.54,max(col.r,col.g))));
     float mu = max(dot(n,sun),0.);
     col += rim*(vec3(.12,.36,.85)*(1.+mu*mu)+vec3(1.,.67,.33)*pow(mu,8.));
     gl_FragColor = vec4(col, uOpacity);
@@ -52,10 +52,12 @@ const GLOBE_FRAG = `
 
 export function GlobeSystem({
   phaseInfoRef,
+  reducedMotion,
   segments = [64, 32],
   anisotropy = 4,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  reducedMotion: boolean;
   segments?: [number, number];
   anisotropy?: number;
 }) {
@@ -136,7 +138,7 @@ export function GlobeSystem({
 
     if (!isVisible) return;
 
-    uniforms.uOrbit.value += dt;
+    if (!reducedMotion) uniforms.uOrbit.value += dt;
     if (matRef.current) {
       matRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
         matRef.current.uniforms.uOpacity.value,
