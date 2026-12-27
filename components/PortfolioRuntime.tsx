@@ -6,7 +6,7 @@ import { ShipStateProvider } from "@/components/3d/ShipStateManager";
 import { WorldPhase } from "@/components/waves/systems/WorldPhase";
 import { ThematicHUD } from "@/components/ui/ThematicHUD";
 import { NauticalScrollBar } from "@/components/ui/NauticalScrollBar";
-import { MainMenu } from "@/components/menu/MainMenu";
+
 import { PrologueTransition } from "@/components/journey/PrologueTransition";
 import {
   useJourneyPhase,
@@ -26,6 +26,10 @@ import { audioManager } from "@/lib/audio/AudioManager";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { mobileViewportController } from "@/lib/viewport/orientationController";
 
+// The menu and its options panel aren't needed to draw the loading shell.
+const MainMenu = dynamic(() => import("@/components/menu/MainMenu").then(m => m.MainMenu), {
+  ssr: false,
+});
 const UnifiedWorld = dynamic(() => import("@/components/waves/UnifiedWorld"), {
   ssr: false,
 });
@@ -93,7 +97,11 @@ export function PortfolioRuntime() {
     const initialSnap = mobileViewportController.getSnapshot();
     if (initialSnap.isPortraitBlocked) return;
 
-    const id = requestAnimationFrame(() => setWorldMounted(true));
+    // A single RAF runs before paint. Leave a frame for the server-rendered
+    // loader before starting the WebGL chunk and constructing a renderer.
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setWorldMounted(true));
+    });
     return () => cancelAnimationFrame(id);
   }, [isPortraitBlocked, worldMounted]);
 
@@ -469,14 +477,14 @@ export function PortfolioRuntime() {
       ) : null}
 
       {/* Main Menu (hidden/dissolved during Departure, Mist, Prologue, Exploring, Encounters) */}
-      <MainMenu
+      {(readiness.earthReady || isMainMenu || hasWebglFailure) && <MainMenu
         isOpen={(isMainMenu || hasWebglFailure) && !isEncounterOpen}
         isTransitioningOut={isDeparture}
         canContinue={canContinue}
         onContinueVoyage={handleContinueVoyage}
         onSetSail={handleSetSail}
         onOpenProfessionalPortfolio={handleOpenProfessionalPortfolio}
-      />
+      />}
 
       {/* Atmospheric Mist Layer bridging Entering Mist -> Prologue -> Leaving Mist */}
       <PrologueTransition />
