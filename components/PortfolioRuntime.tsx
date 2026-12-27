@@ -504,7 +504,7 @@ export function PortfolioRuntime() {
         <>
           {!isChartOpen && (
             <div
-              className="fixed z-[35] flex items-center gap-4 md:gap-5 select-none"
+              className="voyage-toolbar fixed z-[35] flex items-center gap-2 select-none"
               style={{
                 top: "max(14px, env(safe-area-inset-top, 0px))",
                 left: "max(20px, env(safe-area-inset-left, 0px))",
@@ -574,11 +574,10 @@ export function PortfolioRuntime() {
             <button
               type="button"
               onClick={openNearbyEncounter}
-              className="fixed left-1/2 -translate-x-1/2 z-[35] min-h-[44px] px-5 py-2 flex items-center gap-3 font-ui text-xs md:text-sm tracking-[0.14em] uppercase text-[#FFF1CE] whitespace-nowrap transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
+              className="voyage-control voyage-prompt fixed left-1/2 -translate-x-1/2 z-[35] min-h-[44px] px-5 py-2 flex items-center gap-3 font-ui text-xs md:text-sm tracking-[0.14em] uppercase text-[#FFF1CE] whitespace-nowrap transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
               style={{
                 bottom: "max(18px, calc(env(safe-area-inset-bottom, 0px) + 10px))",
-                background:
-                  "radial-gradient(ellipse at center, rgba(11, 34, 56, 0.78) 0%, rgba(11, 34, 56, 0) 100%)",
+
                 textShadow: "0 1px 8px rgba(6, 18, 34, 0.85)",
               }}
             >

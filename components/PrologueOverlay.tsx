@@ -18,7 +18,7 @@ export interface PrologueCue {
  */
 export const PROLOGUE_CUES: PrologueCue[] = [
   { text: "In this world,", cueSeconds: 0.25, highlight: true },
-  { text: "strength alone does not make a pirate king.", cueSeconds: 1.65 },
+  { text: "strength alone does not make a pirate\u00a0king.", cueSeconds: 1.65 },
   { text: "It is the crew you build,", cueSeconds: 3.25 },
   { text: "the seas you dare to cross,", cueSeconds: 4.85 },
   { text: "and the dream you refuse to abandon.", cueSeconds: 6.45, highlight: true },
@@ -228,8 +228,12 @@ export default function PrologueOverlay({
               backgroundImage: "url('/images/prologue-bg.webp')",
               backgroundSize: "cover",
               backgroundPosition: "center",
-              opacity: 0.45,
-              mixBlendMode: "overlay",
+              opacity: .44,
+              backgroundColor: "#246384",
+              backgroundBlendMode: "soft-light",
+              filter: "blur(2px)",
+              transform: "scale(1.04)",
+              animation: effectiveReducedMotion ? "none" : "story-pan 22s ease-out both",
               zIndex: 0,
             }}
           />
@@ -244,7 +248,7 @@ export default function PrologueOverlay({
 
           {/* Written Narration */}
           <div
-            className="prologue-copy-stack relative z-20 flex flex-col items-center gap-5 px-8 max-w-2xl text-center mb-20"
+            className="prologue-copy-stack relative z-20 flex flex-col items-center gap-5 px-8 max-w-4xl text-center mb-20"
             style={{
               paddingLeft: "max(24px, env(safe-area-inset-left, 0px))",
               paddingRight: "max(24px, env(safe-area-inset-right, 0px))",
@@ -315,7 +319,7 @@ export default function PrologueOverlay({
                 triggerFinish("skip");
               }}
               aria-label="Skip Prologue"
-              className="min-h-[44px] px-4 py-2 font-ui text-xs uppercase tracking-[0.24em] text-[#F4E8D0]/70 hover:text-[#FFF1CE] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
+              className="voyage-control min-h-[44px] px-4 py-2 font-ui text-sm uppercase tracking-[0.24em] text-[#F4E8D0]/70 hover:text-[#FFF1CE] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
             >
               Skip
             </button>

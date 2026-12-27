@@ -508,6 +508,26 @@ body {
 /* ================================================
    PROLOGUE OVERLAY
    ================================================ */
+.prologue-line { text-wrap: balance; }
+
+@keyframes story-pan {
+  from { transform: scale(1.04); }
+  to { transform: scale(1.14); }
+}
+
+/* Even on white surf the composited backing stays darker than #384958. */
+button.voyage-control, .voyage-toolbar button {
+  font-size: max(14px, .875rem);
+  color: #fff3d3;
+  background: rgba(7, 27, 45, .82);
+  border: 1px solid rgba(252, 222, 148, .32);
+  border-radius: 24px;
+  padding-inline: clamp(10px, 1.5vw, 22px);
+}
+button.voyage-control:hover, .voyage-toolbar button:hover { background: #103d58; }
+.voyage-toolbar { max-width: calc(100dvw - 40px); flex-wrap: wrap; }
+button.voyage-prompt { max-width: 94dvw; white-space: normal; text-wrap: balance; }
+
 .prologue-overlay {
   position: fixed;
   inset: 0;
@@ -1019,7 +1039,7 @@ body {
   .prologue-copy-stack {
     gap: 8px !important;
     margin-bottom: 54px !important;
-    max-width: min(46rem, 92dvw) !important;
+    max-width: min(56rem, 94dvw) !important;
   }
 
   .prologue-line {

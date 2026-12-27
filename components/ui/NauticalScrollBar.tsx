@@ -99,9 +99,7 @@ export function NauticalScrollBar({
       className="fixed top-0 bottom-0 w-2.5 z-40 flex flex-col justify-start select-none pointer-events-auto"
       style={{
         right: "env(safe-area-inset-right, 0px)",
-        background: "rgba(4, 13, 24, 0.72)",
-        borderLeft: "1px solid rgba(214, 171, 88, 0.22)",
-        backdropFilter: "blur(4px)",
+        background: "transparent",
       }}
     >
       {isHovered && circuitNum > 1 && (
@@ -119,8 +117,7 @@ export function NauticalScrollBar({
         style={{
           height: `${thumbHeight}px`,
           transform: `translate3d(0, ${thumbOffsetPx}px, 0)`,
-          background: "linear-gradient(180deg, #D6AB58 0%, #A47735 100%)",
-          border: "1px solid rgba(255, 241, 206, 0.45)",
+          opacity: 0,
         }}
       />
     </div>
