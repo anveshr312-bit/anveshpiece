@@ -9,7 +9,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead" || p.id==="loguetown" || p.id==="skypiea")];
+  ...ports.filter(p=>p.id==="water-7" || p.id==="marineford" || p.id==="egghead" || p.id==="loguetown" || p.id==="skypiea" || p.id==="fishman-island")];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf" | "neon";
@@ -199,6 +199,22 @@ function skypiea(v:Village) {
   v.put("cone",gold,0,56,0,15,9,15,Math.PI/4);
 }
 
+function coral(v:Village) {
+  for(let i=0;i<20;i++){
+    const a=i*Math.PI/10, x=27*Math.sin(a), z=27*Math.cos(a);
+    const h=8+5*Math.cos(a*5);
+    const color=["#ff656d","#eb8cc1","#ffad51","#9747ad"][i%4];
+    v.put("round","#4d7393",x,0,z,5,3,5);
+    v.put("drum",color,x,h/2,z,1.2,h,1.2);
+    for(const side of [-1,1]){
+      v.put("drum",color,x+side*1.5,h*.58,z,1,5,1,0,-side*.8);
+      v.put("drum",color,x+side*3,h*.58+3,z,.86,3,.86);
+    }
+    v.put("round",cream,x,h,z,1.3,1.5,1.3);
+  }
+  v.put("surf","#97fff6",0,.5,0,31,31,1);
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
@@ -249,6 +265,7 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     if(spot.id==="egghead") egghead(v);
     if(spot.id==="loguetown") loguetown(v);
     if(spot.id==="skypiea") skypiea(v);
+    if(spot.id==="fishman-island") coral(v);
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>

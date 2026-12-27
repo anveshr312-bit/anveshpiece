@@ -4,6 +4,7 @@ import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { swellGLSL, oceanGrid } from "./Swell";
+import { ports } from "./WorldTrajectory";
 import { Water } from "three-stdlib";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
@@ -15,6 +16,8 @@ const SUN_DIR = new THREE.Vector3(48, 76, 40).normalize();
 function patchMaritimeWaterShader(water: Water) {
   const mat = water.material as THREE.ShaderMaterial;
 
+  const reef=ports.find(port=>port.id==="fishman-island")!;
+  mat.uniforms.uReef = { value:new THREE.Vector2(reef.x,reef.z) };
   mat.uniforms.uShipPos = { value: new THREE.Vector3(43, -1, -191.2) };
   mat.uniforms.uShipDir = { value: new THREE.Vector2(-0.55, 0.83) };
   mat.uniforms.uTrail = { value: Array.from({length: 32}, () => new THREE.Vector3(0,0,5)) };
@@ -55,6 +58,7 @@ uniform int uTrailCount;
 uniform vec4 uBounds;
 varying vec2 vSlope;
 varying float vHeight;
+uniform vec2 uReef;
 uniform vec3 uShipPos;
 uniform vec2 uShipDir;
 uniform float uShipActive;`
@@ -156,6 +160,16 @@ uniform float uShipActive;`
 
     vec3 reflectedColor = reflectionSample + specularLight * mix(0.22, 0.08, brightFeature);
     vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
+    // Refract the eye ray at the surface and solve the underwater sphere intersection.
+    if (length(seaUV-uReef)<62.) {
+      vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);
+      vec3 center = vec3(uReef.x,-30.,uReef.y) - worldPosition.xyz;
+      float r = length(center - dot(center,ray)*ray)/25.;
+      float rim = 1.-smoothstep(.0,.09,abs(r-.97));
+      float pearl = 1.-smoothstep(.96,1.,r);
+      albedo = mix(albedo,vec3(.14,.91,.89),pearl*(.48+.16*sin(25.*r-time)));
+      albedo += vec3(.38,1.,.95)*rim;
+    }
     albedo = mix(albedo, vec3(.42,.76,.94), smoothstep(240.,980.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
