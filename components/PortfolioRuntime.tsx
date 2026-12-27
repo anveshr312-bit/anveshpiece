@@ -97,11 +97,22 @@ export function PortfolioRuntime() {
     const initialSnap = mobileViewportController.getSnapshot();
     if (initialSnap.isPortraitBlocked) return;
 
-    // A single RAF runs before paint. Leave a frame for the server-rendered
-    // loader before starting the WebGL chunk and constructing a renderer.
-    let id = requestAnimationFrame(() => {
-      id = requestAnimationFrame(() => setWorldMounted(true));
-    });
+    const start = () => setWorldMounted(true);
+    if (performance.getEntriesByName("first-contentful-paint").length) {
+      start();
+      return;
+    }
+    if (typeof PerformanceObserver !== "undefined" &&
+        PerformanceObserver.supportedEntryTypes?.includes("paint")) {
+      const observer = new PerformanceObserver(entries => {
+        if (entries.getEntriesByName("first-contentful-paint").length) start();
+      });
+      observer.observe({type: "paint", buffered: true});
+      // Some embedded browsers advertise paint timing but never send it.
+      const fallback = window.setTimeout(start, 1800);
+      return () => { observer.disconnect(); window.clearTimeout(fallback); };
+    }
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(start); });
     return () => cancelAnimationFrame(id);
   }, [isPortraitBlocked, worldMounted]);
 
