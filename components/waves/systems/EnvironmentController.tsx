@@ -40,14 +40,14 @@ const CLOUD_RIG: LightingPreset = {
 
 // Motivated afternoon sunlight + sky/deep-sea bounce for clear ship form & clean white sails
 const OCEAN_RIG: LightingPreset = {
-  ambientIntensity: 0.38,
+  ambientIntensity: 0.56,
   ambientColor: new THREE.Color("#cfe6ff"),
   dirIntensity: 2.25,
   dirColor: new THREE.Color("#fff4df"),
   dirPosition: new THREE.Vector3(48, 76, 40),
-  hemiIntensity: 0.95,
-  hemiSkyColor: new THREE.Color("#9ed4ff"),
-  hemiGroundColor: new THREE.Color("#144a7c"),
+  hemiIntensity: 1.28,
+  hemiSkyColor: new THREE.Color("#d0e8ff"),
+  hemiGroundColor: new THREE.Color("#5786a6"),
 };
 
 function createMutablePreset(src: LightingPreset): LightingPreset {

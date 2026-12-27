@@ -31,8 +31,8 @@ const dynamicOceanPuffs = OCEAN_CLOUDS.puffs.map((puff) => ({
   ],
 }));
 
-const FOG_COLOR_WHITE = new THREE.Color("#ffffff");
-const FOG_COLOR_WARM = new THREE.Color("#fff8e0");
+const FOG_COLOR_WHITE = new THREE.Color("#c2d8ea");
+const FOG_COLOR_WARM = new THREE.Color("#bcd7e6");
 const FOG_COLOR_MIST_SKY = new THREE.Color("#9cc2dc");
 const FOG_COLOR_MIST_DEEP = new THREE.Color("#163452");
 const _scratchMistColor = new THREE.Color();
@@ -88,15 +88,22 @@ export function CloudSystem({
     return 100000;
   };
 
+  const light = useRef<THREE.ShaderMaterial>(null);
+  const shafts = React.useMemo(() => ({ strength: { value: 0 }, seconds: { value: 0 } }), []);
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
+    const illumination = phase === WorldPhase.WHITEOUT ? phaseProgress :
+      phase === WorldPhase.BREAKTHROUGH ? 1 - phaseProgress : 0;
+    shafts.strength.value = THREE.MathUtils.damp(shafts.strength.value, illumination, 5, delta);
+    shafts.seconds.value += delta;
+    if (light.current) light.current.visible = shafts.strength.value > .002;
 
     const needDescent = isPhaseBefore(phase, WorldPhase.OCEAN);
     if (needDescent !== mountDescentClouds) {
       setMountDescentClouds(needDescent);
     }
-    const needOcean = isPhaseAtLeast(phase, WorldPhase.BREAKTHROUGH);
+    const needOcean = isPhaseAtLeast(phase, WorldPhase.HIGH_ATMOSPHERE);
     if (needOcean && !mountOceanClouds) {
       setMountOceanClouds(true);
     }
@@ -142,6 +149,25 @@ export function CloudSystem({
 
   return (
     <>
+      {/* Screen-space sunlight and airborne droplets during the cloud crossing. */}
+      <mesh frustumCulled={false} renderOrder={1001}>
+        <planeGeometry args={[2,2]} />
+        <shaderMaterial ref={light} transparent depthWrite={false} depthTest={false}
+          uniforms={shafts} blending={THREE.AdditiveBlending}
+          vertexShader={`varying vec2 coord;
+            void main(){coord=uv; gl_Position=vec4(position.xy,0.,1.);}`}
+          fragmentShader={`varying vec2 coord;
+            uniform float strength,seconds;
+            void main(){
+              vec2 p=coord-vec2(.18,1.16);
+              float a=atan(p.y,p.x);
+              float beams=.5+.25*sin(37.*a+seconds)+.25*sin(71.*a-seconds*.7);
+              vec2 dust=(coord-.5)*vec2(47.,28.)*exp(-mod(seconds,.95));
+              float seed=fract(sin(dot(floor(dust),vec2(13.1,41.7)))*8765.);
+              float spark=step(.93,seed)*(1.-smoothstep(.01,.08,length(fract(dust)-.5)));
+              gl_FragColor=vec4(1.,.87,.62,strength*(.34*beams*beams*exp(-length(p))+.04+.22*spark));
+            }`} />
+      </mesh>
       {mountDescentClouds && (
         <>
           <CloudWall

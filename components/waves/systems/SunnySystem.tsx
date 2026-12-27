@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, MutableRefObject, useEffect } from "react";
+import { sampleSea } from "./Swell";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -14,7 +15,7 @@ useGLTF.setDecoderPath("/draco/");
 export const SUNNY_GLB_PATH = "/models/thousand_sunny_v1.glb";
 
 const SHIP_FINAL_POS = new THREE.Vector3(43, -1, -191.2);
-const SHIP_START_POS = new THREE.Vector3(96, -1, -245);
+const SHIP_START_POS = new THREE.Vector3(44, -1, -210);
 const SHIP_ROTATION = 5.7;
 const SHIP_SCALE = 0.004;
 
@@ -35,7 +36,9 @@ export function SunnySystem({
   const lastShipPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
   const smoothedSailing = useRef(0);
   const entryProgress = useRef(0);
-  const bobTimeRef = useRef(0);
+  const spray = useRef<THREE.Points>(null);
+  const drops = React.useMemo(() => new Float32Array(96 * 3), []);
+  const wind = useRef({ value: 0 });
 
   // Calibrate GLB materials for crisp sunlight/shadow separation & warm natural timber/sails
   useEffect(() => {
@@ -44,25 +47,35 @@ export function SunnySystem({
         const mesh = child as THREE.Mesh;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
-        if (mesh.material) {
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          mat.roughness = 0.56;
-          mat.metalness = 0.04;
-          mat.emissive.setHex(0x000000);
-          mat.emissiveIntensity = 0.0;
-          mat.envMapIntensity = 0.7;
-          if (mat.map) {
-            mat.map.colorSpace = THREE.SRGBColorSpace;
-            mat.map.anisotropy = anisotropy;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of materials) {
+          if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+          // Preserve authored PBR differences and packed roughness/metalness maps.
+          // The two broad, shallow cloth panels in thousand_sunny_v1.glb use Z-up coordinates.
+          if (mat.name === "surface_006" || mat.name === "surface_010") {
+            mat.onBeforeCompile = shader => {
+              shader.uniforms.uWind = wind.current;
+              shader.vertexShader = "uniform float uWind;\n" + shader.vertexShader.replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+                 float span = max(0.,1.-pow(abs(position.x)/1640.,2.));
+                 transformed.y += span * sin(position.z*.006 + uWind*1.7) * 29.;`
+              );
+            };
+            mat.needsUpdate = true;
           }
-          mat.needsUpdate = true;
+          if (!mat.roughnessMap) mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.26, 0.94);
+          if (mat.map && mat.map.anisotropy !== anisotropy) {
+            mat.map.anisotropy = anisotropy;
+            mat.map.needsUpdate = true;
+          }
         }
       }
     });
     journeyManager.setSunnyReady(true, false);
   }, [scene, anisotropy]);
 
-  useFrame((_, delta) => {
+  useFrame(({clock}, delta) => {
     if (!shipRef.current) return;
     const dt = Math.min(delta, 0.1);
 
@@ -86,6 +99,7 @@ export function SunnySystem({
 
     shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue;
 
+    if (spray.current) spray.current.visible = false;
     if (!shouldBeVisible) {
       currentPos.current.copy(SHIP_START_POS);
       lastShipPos.current.copy(SHIP_START_POS);
@@ -99,8 +113,8 @@ export function SunnySystem({
     }
 
     const motionMul = reducedMotion ? 0.25 : 1.0;
-    bobTimeRef.current += dt * motionMul;
-    const t = bobTimeRef.current;
+    const t = clock.elapsedTime * (reducedMotion ? .3 : 1);
+    wind.current.value = t;
 
     const targetSailing = sailingProgressRef
       ? sailingProgressRef.current
@@ -154,14 +168,17 @@ export function SunnySystem({
     const dz = currentPos.current.z - lastShipPos.current.z;
     const speed = Math.sqrt(dx * dx + dz * dz) / Math.max(dt, 0.001);
 
-    // Subtle, asynchronous wave buoyancy (heave + slight roll + pitch)
+    const { x, z } = currentPos.current;
+    const sea = sampleSea(x, z, t);
+    const c = Math.cos(headingY), s = Math.sin(headingY);
+    shipRef.current.rotation.order = "YXZ";
     const pitchScale = 1.0 + Math.min(speed * 0.025, 0.5);
     const heave =
-      (Math.sin(t * 1.35) * 0.14 + Math.sin(t * 2.15 + 0.7) * 0.04) * motionMul;
+      sea.height;
     const roll =
-      (Math.sin(t * 0.88 + 0.4) * 0.015 + Math.sin(t * 1.47) * 0.005) * motionMul;
+      (sea.dx * c - sea.dz * s) * .75 * motionMul;
     const pitch =
-      (Math.sin(t * 1.12) * 0.011 + Math.cos(t * 1.73) * 0.004) * pitchScale * motionMul;
+      -(sea.dx * s + sea.dz * c) * .48 * pitchScale * motionMul;
 
     shipRef.current.position.y += heave;
     shipRef.current.rotation.z = roll + bankRoll;
@@ -182,11 +199,34 @@ export function SunnySystem({
       }
     }
 
+    if (spray.current) {
+      const power = reducedMotion ? 0 : Math.min(1, speed / 14);
+      spray.current.visible = power > .05;
+      if (spray.current.visible) {
+        const dir = journeyManager.shipDirection;
+        spray.current.position.set(x, -3 + sea.height, z);
+        spray.current.rotation.y = Math.atan2(dir.x, dir.y);
+        for (let i=0; i<96; i++) {
+          const age = (t * 1.65 + i * .618034) % 1;
+          const scatter = .5 + .5 * Math.sin(i * 87);
+          drops[i*3] = (i%2 ? 1 : -1) * (2.1 + age * (2 + scatter*3));
+          drops[i*3+1] = power * (1 + scatter * 2) * 4 * age * (1-age);
+          drops[i*3+2] = 8 - age * (6 + scatter * 4);
+        }
+        spray.current.geometry.attributes.position.needsUpdate = true;
+      }
+    }
     lastShipPos.current.copy(currentPos.current);
-  });
+  }, -1); // Publish this frame's hull pose before camera and wake sampling.
 
   return (
     <group renderOrder={1000}>
+      <points ref={spray} visible={false} frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[drops,3]} />
+        </bufferGeometry>
+        <pointsMaterial size={.38} color="#defaff" transparent opacity={.68} depthWrite={false} />
+      </points>
       <group ref={shipRef}>
         <primitive object={scene} scale={1} />
       </group>

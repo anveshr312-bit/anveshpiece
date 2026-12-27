@@ -54,8 +54,8 @@ export function ReflectionTextSystem({
       journeyPhase === JourneyPhase.FREE_ROAM ||
       phase === WorldPhase.FREE_ROAM
     ) {
-      targetOpacity = 0.96;
-      targetScale = 1.15;
+      targetOpacity = 1.0;
+      targetScale = 1.0;
 
       const sailing = sailingProgressRef ? sailingProgressRef.current : 0;
       const cycle = ((sailing % 1.0) + 1.0) % 1.0;
@@ -65,7 +65,7 @@ export function ReflectionTextSystem({
         journeyPhase === JourneyPhase.DEPARTURE
           ? Math.max(0, 1 - distFromHero * 34.0)
           : Math.max(0, 1 - distFromHero * 6.5);
-      targetOpacity *= departureFade;
+      targetOpacity *= THREE.MathUtils.smoothstep(departureFade, 0, 1);
     }
 
     opacityRef.current = THREE.MathUtils.damp(opacityRef.current, targetOpacity, 3.2, dt);

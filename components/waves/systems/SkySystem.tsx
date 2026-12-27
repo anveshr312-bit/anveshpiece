@@ -119,6 +119,7 @@ function StarField({
 
   useFrame((_, delta) => {
     if (!matRef.current || !pointsRef.current) return;
+    pointsRef.current.rotation.y += delta * .004;
     const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
 

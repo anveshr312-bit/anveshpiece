@@ -135,13 +135,13 @@ export function getCameraWorldTransform(
   // allowing the ship to naturally traverse substantial screen space!
   const lookAtLateral = THREE.MathUtils.lerp(
     HERO_LOOKAT_OFFSET.x, // -43 at Hero
-    Math.sin(normT * Math.PI * 2) * 32.0, // sweeps smoothly across voyage
+    Math.sin(normT * Math.PI * 2) * 18.0, // sweeps smoothly across voyage
     1.0 - wHero
   );
 
   const lookAtForward = THREE.MathUtils.lerp(
     HERO_LOOKAT_OFFSET.z, // 41.2 at Hero
-    shipTangent ? shipTangent.z * 40.0 : 0,
+    shipTangent ? shipTangent.z * 7.0 : 0,
     1.0 - wHero
   );
 
@@ -178,7 +178,7 @@ export function getCameraWorldTransform(
 
   _lookAt.set(
     shipPosition.x + lookAtLateral,
-    shipPosition.y + HERO_LOOKAT_OFFSET.y - dip * 0.4,
+    shipPosition.y + THREE.MathUtils.lerp(8, HERO_LOOKAT_OFFSET.y, wHero),
     shipPosition.z + lookAtForward
   );
 

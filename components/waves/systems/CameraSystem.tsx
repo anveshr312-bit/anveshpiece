@@ -60,7 +60,7 @@ function createOceanCameraSpline(): THREE.CatmullRomCurve3 {
       new THREE.Vector3(0, BREAKTHROUGH_HEIGHT, 0),
       new THREE.Vector3(
         0,
-        THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.7),
+        THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.57),
         FINAL_CAMERA_Z / 2
       ),
       new THREE.Vector3(0, FINAL_CAMERA_HEIGHT, FINAL_CAMERA_Z),
@@ -88,7 +88,7 @@ function createOceanLookAtSpline(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3(
     [
       new THREE.Vector3(0, -20, -10),
-      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 20),
+      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 52),
       new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT, FINAL_CAMERA_Z - 60),
     ],
     false,
@@ -140,6 +140,7 @@ export function CameraSystem({
   const oceanLookSpline = useMemo(() => createOceanLookAtSpline(), []);
 
   const _pos = useMemo(() => new THREE.Vector3(), []);
+  const orientation = useRef<THREE.Quaternion | null>(null);
   const _lookAt = useMemo(() => new THREE.Vector3(), []);
   const _portraitCam = useMemo(() => new THREE.Vector3(10, 168, 12), []);
   const _portraitLook = useMemo(() => new THREE.Vector3(8, -32, -235), []);
@@ -259,6 +260,11 @@ export function CameraSystem({
 
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
+      if (!reducedMotion) {
+        camera.rotateZ(Math.sin(t * Math.PI * 2) * Math.min(.047, Math.abs(spring.velocity) * .12));
+        if (!orientation.current) orientation.current = camera.quaternion.clone();
+        camera.quaternion.copy(orientation.current.slerp(camera.quaternion, 1 - Math.exp(-18 * dt)));
+      } else orientation.current = null;
 
       const cam = camera as THREE.PerspectiveCamera;
       const speed = Math.abs(spring.velocity);
@@ -318,6 +324,7 @@ export function CameraSystem({
       freeroamPos.current.h = Math.max(1.5, freeroamPos.current.h);
 
       camera.position.set(freeroamPos.current.x, freeroamPos.current.h, freeroamPos.current.y);
+      orientation.current = null;
       camera.rotation.order = "YXZ";
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;
