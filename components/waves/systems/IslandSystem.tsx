@@ -12,7 +12,7 @@ const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
   ...ports];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
-type Shape = "block" | "cone" | "drum" | "round" | "hill" | "surf" | "neon";
+type Shape = "block" | "cone" | "drum" | "round" | "hill" | "terrain" | "surf" | "neon";
 type Part = { matrix: THREE.Matrix4; color: THREE.Color };
 
 // One draw call per primitive family, including trees and buildings.
@@ -29,8 +29,7 @@ class Village {
   }
   beach(r: number) {
     this.put("surf","#d6ffff",0,.5,0,r+2,r+2,1);
-    this.put("drum","#ffd583",0,-.6,0,r,5,r);
-    this.put("drum","#87c542",0,1.6,0,r*.89,1.5,r*.89);
+    this.put("terrain","#ffffff",0,0,0,r,1,r);
   }
   house(x:number, y:number, z:number, s:number, roof:string) {
     this.put("block",cream,x,y+1.65*s,z,4*s,3.3*s,3.6*s);
@@ -232,7 +231,44 @@ function wreck(v:Village) {
   v.put("round",gold,9,16.5,7,.7,.7,.7);
 }
 
+// Revolve a beach profile; use real, unscaled slopes to tint the steep banks.
+function shoreline(radius:number) {
+  const verts:number[]=[], indices:number[]=[];
+  const profile=[[1,-2],[1,.5],[.96,1.3],[.91,1.6],[.88,2.33],[.81,2.35],[0,2.35]];
+  const n=40;
+  profile.forEach(([r,y],row)=>{
+    for(let i=0;i<n;i++){
+      const a=2*Math.PI*i/n;
+      const s=r*(1+.033*Math.sin(a*5)+.018*Math.cos(a*9));
+      verts.push(s*Math.cos(a),y,s*Math.sin(a));
+      if(row){
+        const u=row*n+i, v=row*n+(i+1)%n;
+        indices.push(u-n,u,v,v,v-n,u-n);
+      }
+    }
+  });
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(verts,3));
+  geo.setIndex(indices);
+  geo.scale(radius,1,radius);
+  geo.computeVertexNormals();
+  const {position,normal}=geo.attributes;
+  const tint=new THREE.Color(), sand=new THREE.Color("#ffda88");
+  const grass=new THREE.Color("#82c949"),rock=new THREE.Color("#967e65");
+  const colors=[];
+  for(let i=0;i<position.count;i++){
+    const y=position.getY(i), slope=1-Math.abs(normal.getY(i));
+    tint.copy(sand).lerp(grass,THREE.MathUtils.smoothstep(y,1.6,2.35))
+      .lerp(rock,THREE.MathUtils.smoothstep(slope,.12,.78));
+    colors.push(tint.r,tint.g,tint.b);
+  }
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  geo.scale(1/radius,1,1/radius);
+  return geo;
+}
+
 function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
+  const terrain=useMemo(()=>shape==="terrain"?shoreline(parts[0].matrix.elements[0]):null,[shape,parts]);
   const ref=useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(()=>{
     const mesh=ref.current!;
@@ -240,13 +276,14 @@ function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
     mesh.instanceMatrix.needsUpdate=true;
     if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
     mesh.computeBoundingSphere();
-  },[parts]);
+    return ()=>terrain?.dispose();
+  },[parts,terrain]);
   return <instancedMesh ref={ref} args={[undefined,undefined,parts.length]}>
-    {shape==="block"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
+    {terrain?<primitive object={terrain} attach="geometry"/>:shape==="block"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
       shape==="drum"||shape==="neon"?<cylinderGeometry args={[1,1,1,20]}/>:
       shape==="surf"?<ringGeometry args={[.89,1,40]} />:
       <icosahedronGeometry args={[1,shape==="hill"?2:0]}/>}
-    <meshStandardMaterial emissive={shape==="neon"?"#53dffa":"#000000"} flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
+    <meshStandardMaterial vertexColors={!!terrain} emissive={shape==="neon"?"#53dffa":"#000000"} flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
   </instancedMesh>;
 }
 
