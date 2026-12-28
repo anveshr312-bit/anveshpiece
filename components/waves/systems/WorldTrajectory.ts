@@ -42,7 +42,7 @@ export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
 // open water are measured from the outside of the shelf, not its centre.
 export const geography:Record<string,{scale:number;radius:number;height:number}>={
   home: {scale:3.4,radius:102,height:82},
-  "water-7": {scale:3.2,radius:106,height:95},
+  "water-7": {scale:3.4,radius:162,height:155},
   marineford: {scale:2.85,radius:105,height:127},
   egghead: {scale:3.25,radius:101,height:124},
   loguetown: {scale:3.15,radius:106,height:75},
@@ -59,8 +59,11 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
   const dir=worldTrajectorySpline.getTangentAt(mid);
   const side=id==="fishman-island" || id==="lost-navigation" ? 1 : -1;
   const reach=geography[id].radius+52;
-  return [{id,start,mid,end,side,x:p.x-dir.z*side*reach,z:p.z+dir.x*side*reach,
-    yaw:Math.atan2(-dir.x,-dir.z)-side*.55}];
+  // Orient Water 7's front lagoon (+Z in glTF: Grand Station, Docks 2 & 3, waterfalls) directly toward the arrival camera
+  const yaw=id==="water-7"
+    ? Math.atan2(dir.z*side,-dir.x*side)+.96*side
+    : Math.atan2(-dir.x,-dir.z)-side*.55;
+  return [{id,start,mid,end,side,x:p.x-dir.z*side*reach,z:p.z+dir.x*side*reach,yaw}];
 });
 
 export const homePort={id:"home",x:-50,z:-341,yaw:0};
@@ -170,7 +173,9 @@ export function getCameraWorldTransform(
   // Distance is based on the horizontal field of view. Move back on
   // narrow displays, without stretching the scene or its reflection.
   const narrow=1-THREE.MathUtils.smoothstep(aspect,.46,.82);
-  const distance=large ? size.radius*(port?.id==="water-7"?3.59:3.24)+145*narrow : 191+96*narrow;
+  const distance=large
+    ? (port?.id==="water-7" ? size.radius*2.42 : size.radius*3.24)+145*narrow
+    : 191+96*narrow;
   const chase=130-Math.cos(normT*Math.PI*2)*12;
   const radius = THREE.MathUtils.lerp(THREE.MathUtils.lerp(chase,distance,approach),
     Math.hypot(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z), wHero);
@@ -193,12 +198,12 @@ export function getCameraWorldTransform(
     const lateral=side*(large?62:12);
     _camPos.x-=Math.cos(orbit)*lateral;
     _camPos.z+=Math.sin(orbit)*lateral;
-    _camPos.y+=approach*(large?46:11);
-    _lookAt.y+=approach*(size.height*.42-10);
+    _camPos.y+=approach*(port.id==="water-7"?24:(large?46:11));
+    _lookAt.y+=approach*(port.id==="water-7"?size.height*.34-4:(size.height*.42-10));
     // Track the outer rampart during the approach. A fixed offset misses
     // the fortress as the spline bends, especially just after the midpoint.
     let pan=side*(large?size.radius*1.19:48);
-    if(port.id==="water-7")pan+=12*side;
+    if(port.id==="water-7")pan=side*size.radius*.96;
     if(port.id==="marineford"){
       const dx=port.x-_camPos.x,dz=port.z-_camPos.z;
       const right=dx*Math.cos(orbit)-dz*Math.sin(orbit);

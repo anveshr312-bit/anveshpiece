@@ -52,16 +52,16 @@ const CLOUD_RIG: LightingPreset = {
   hemiGroundColor: new THREE.Color("#7088a0"),
 };
 
-// Motivated afternoon sunlight + sky/deep-sea bounce for clear ship form & clean white sails
+// Motivated afternoon sunlight + balanced sky/deep-sea fill for crisp architectural depth & clean white sails
 const OCEAN_RIG: LightingPreset = {
-  ambientIntensity: 1.02,
-  ambientColor: new THREE.Color("#cfe6ff"),
-  dirIntensity: 2.25,
-  dirColor: new THREE.Color("#fff4df"),
+  ambientIntensity: 0.72,
+  ambientColor: new THREE.Color("#cbe4ff"),
+  dirIntensity: 2.55,
+  dirColor: new THREE.Color("#fff5e2"),
   dirPosition: new THREE.Vector3(48, 76, 40),
-  hemiIntensity: 1.85,
-  hemiSkyColor: new THREE.Color("#d0e8ff"),
-  hemiGroundColor: new THREE.Color("#9ac7dd"),
+  hemiIntensity: 1.25,
+  hemiSkyColor: new THREE.Color("#cce6ff"),
+  hemiGroundColor: new THREE.Color("#5b88a8"),
 };
 
 function createMutablePreset(src: LightingPreset): LightingPreset {
@@ -133,9 +133,10 @@ export function EnvironmentController({
     const sailing = journeyManager.phase===JourneyPhase.EXPLORING ||
       journeyManager.phase===JourneyPhase.DESTINATION_ENCOUNTER;
     const progress = THREE.MathUtils.euclideanModulo(journeyManager.sailingProgress,1);
-    const sunset = sailing ? THREE.MathUtils.smoothstep(Math.min(progress,1-progress),.055,.18)
-      * (1-.72*THREE.MathUtils.smoothstep(progress,.36,.52)
-        +.54*THREE.MathUtils.smoothstep(progress,.65,.8)) : 0;
+    // Keep Water 7 (t≈0.14–0.23) in crisp bright azure daylight, shifting golden sunset to mid/late voyage
+    const sunset = sailing ? THREE.MathUtils.smoothstep(Math.min(progress,1-progress),.24,.35)
+      * (1-.72*THREE.MathUtils.smoothstep(progress,.44,.58)
+        +.54*THREE.MathUtils.smoothstep(progress,.67,.82)) : 0;
     const amount = daylight.sunset.value = THREE.MathUtils.damp(daylight.sunset.value,sunset,3,dt);
     daylight.direction.value.copy(afternoon).lerp(evening,amount).normalize();
     daylight.horizon.value.copy(blue).lerp(amber,amount);

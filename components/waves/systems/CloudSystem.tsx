@@ -126,8 +126,8 @@ export function CloudSystem({
       targetFar = THREE.MathUtils.lerp(FOG_FAR_DENSE, FOG_FAR_DISABLED, thinning);
       targetColor = FOG_COLOR_WARM;
     } else if (phase === WorldPhase.OCEAN || phase === WorldPhase.FREE_ROAM) {
-      targetNear = 410;
-      targetFar = 1370;
+      targetNear = 760;
+      targetFar = 2350;
       targetColor = daylight.horizon.value;
       // Mist is driven explicitly by JourneyManager (Departure -> Mist -> Prologue -> Leaving Mist),
       // NEVER automatically at sailing midpoint cycle = 0.50.

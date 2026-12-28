@@ -45,6 +45,10 @@ function cloudBank() {
   }
   const bank = new THREE.CanvasTexture(canvas);
   bank.wrapS = THREE.RepeatWrapping;
+  // Prevent mipmap selection seam where atan(view.z, view.x) wraps across -PI/+PI
+  bank.generateMipmaps = false;
+  bank.minFilter = THREE.LinearFilter;
+  bank.magFilter = THREE.LinearFilter;
   return bank;
 }
 

@@ -551,20 +551,44 @@ function PortModel({name,scale,position,turn=0}:{
         if (mat.name && mat.name.includes("Aerial perspective")) {
           child.visible = false;
         }
-        if (mat.map) mat.map.anisotropy = 4;
-        if (mat.isMeshStandardMaterial && name === "water7_cinematic") {
-          mat.envMapIntensity = 0.72;
-          if (mat.name && (mat.name.includes("falls") || mat.name.includes("-Alpha"))) {
-            mat.side = THREE.DoubleSide;
+        if (mat.map) {
+          mat.map.anisotropy = name === "water7_cinematic" ? 8 : 4;
+          if (mat.name && (mat.name.startsWith("W7_Stone") || mat.name.startsWith("W7_Roof") || mat.name.startsWith("W7_Wood"))) {
+            mat.map.wrapS = THREE.RepeatWrapping;
+            mat.map.wrapT = THREE.RepeatWrapping;
           }
-          if (mat.name && mat.name.includes("-Alpha")) {
+        }
+        if (mat.normalMap) {
+          mat.normalMap.anisotropy = 8;
+          mat.normalMap.wrapS = THREE.RepeatWrapping;
+          mat.normalMap.wrapT = THREE.RepeatWrapping;
+        }
+        if (mat.isMeshStandardMaterial && name === "water7_cinematic") {
+          mat.envMapIntensity = 0.55;
+          const mn = mat.name || "";
+          // Preserve vertex color attribute explicitly on trim ("2", "3", dark arches), stucco, and shoals
+          const hasVcolAttr = !!child.geometry.getAttribute("color");
+          if (hasVcolAttr && (mn.startsWith("W7_Trim") || mn.startsWith("W7_Stucco") || mn.startsWith("W7_Shore"))) {
+            mat.vertexColors = true;
+          } else {
+            mat.vertexColors = false;
+          }
+          if (mn.startsWith("W7_Falls")) {
+            mat.side = THREE.DoubleSide;
+            mat.transparent = true;
+            mat.opacity = 0.93;
+            mat.depthWrite = false;
+            mat.color.set("#9ce9ff");
+            mat.emissive.set("#168ec4");
+            mat.emissiveIntensity = 0.38;
+          } else if (mn.startsWith("W7_Foam")) {
+            mat.side = THREE.DoubleSide;
+          } else if (mn.includes("-Alpha")) {
+            mat.side = THREE.DoubleSide;
             mat.alphaTest = 0.42;
             mat.transparent = false;
           }
-          if (mat.name && mat.name.includes("falls")) {
-            mat.transparent = true;
-            mat.opacity = 0.86;
-          }
+          mat.needsUpdate = true;
           return mat;
         }
         if(!mat.isMeshBasicMaterial)return mat;
@@ -691,7 +715,7 @@ function PearlDome(){
 function HarborModels({id}:{id:string}){
   switch(id){
     case "home":return <PortModel name="dawn" scale={1.26} position={[0,.82,9]}/>;
-    case "water-7":return <PortModel name="water7_cinematic" scale={.25} position={[0,0,0]} turn={0}/>;
+    case "water-7":return <PortModel name="water7_cinematic" scale={.48} position={[0,0,0]} turn={0}/>;
     case "egghead":return <PortModel name="future" scale={.36} position={[0,.5,0]}/>;
     case "loguetown":return <PortModel name="logue" scale={.47} position={[-6,1.05,-5]}/>;
     case "skypiea":return <>
@@ -796,6 +820,37 @@ function Nearby({spot,phase,quality,still}:{
   return <Landmark spot={spot} close={lod===2} still={still}/>;
 }
 
+const ALL_PORT_PRELOADS = [
+  "water7_cinematic",
+  "dawn",
+  "future",
+  "logue",
+  "shandora",
+  "angel",
+  "coral",
+];
+
+let backgroundPreloadStarted = false;
+
 export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {
+  // Staggered background preload so approaching or Bursting to any island is instant
+  React.useEffect(()=>{
+    if(backgroundPreloadStarted)return;
+    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+    if(connection?.saveData)return;
+    backgroundPreloadStarted=true;
+    const timers:ReturnType<typeof setTimeout>[]=[];
+    ALL_PORT_PRELOADS.forEach((file,i)=>{
+      timers.push(setTimeout(()=>{
+        try{
+          useGLTF.preload("/models/ports/"+file+".glb","/draco/");
+        }catch{}
+      },1200+i*900));
+    });
+    timers.push(setTimeout(()=>{
+      try{useTexture.preload("/models/ports/marine.webp");}catch{}
+    },2600));
+    return ()=>{timers.forEach(clearTimeout)};
+  },[]);
   return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} {...props}/>)}</>;
 }
