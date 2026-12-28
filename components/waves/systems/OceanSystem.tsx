@@ -243,6 +243,7 @@ export function OceanSystem({
   reducedMotion?: boolean;
 }) {
   const { scene } = useThree();
+  const portrait = useThree(state=>state.size.height>state.size.width);
   const groupRef = useRef<THREE.Group>(null);
   const waterRef = useRef<Water | null>(null);
   const oceanAlphaRef = useRef(0);
@@ -286,7 +287,7 @@ export function OceanSystem({
     const water = new Water(geometry, {
       // Reserve enough horizontal samples to separate the six cloud letters.
       textureWidth: Math.max(256, waterResolution),
-      textureHeight: waterResolution,
+      textureHeight: portrait ? Math.max(384,waterResolution) : waterResolution,
       waterNormals,
       sunDirection: daylight.direction.value,
       sunColor: 0xfff3dc,
@@ -337,7 +338,7 @@ export function OceanSystem({
       }
       mat.dispose();
     };
-  }, [geometry, waterNormals, waterResolution, scene]);
+  }, [geometry, waterNormals, waterResolution, scene, portrait]);
 
   useFrame(({camera, clock}, delta) => {
     const water = waterRef.current;

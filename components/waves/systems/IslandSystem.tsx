@@ -455,6 +455,15 @@ function skyArchipelago(v:Village){
       v.put("hill",j%3?"#fffbf1":"#ddeaff",cx+d*Math.cos(a),cy-2+2*Math.sin(a),cz+d*.86*Math.sin(a),s*1.38,s,s*1.1);
     }
   }
+  // Palm crowns break the white-on-white edge of Angel Beach.
+  for(const x of [17,23,26]){
+    const z=11+3*Math.cos(x);
+    v.put("drum","#c59260",x,33,z,.33,7,.33);
+    for(let j=0;j<7;j++){
+      const a=j*Math.PI*2/7;
+      v.put("hill",j%2?"#99ce58":"#358858",x+1.5*Math.cos(a),36.4,z-1.5*Math.sin(a),2.3,.38,.69,a,-.18);
+    }
+  }
   for(let i=0;i<3;i++){
     for(let j=0;j<=48;j++){
       const angle=i*Math.PI*2/3+j*.15;
@@ -570,7 +579,7 @@ function CloudShelf({still}:{still:boolean}){
           float light=smoothstep(-.6,.92,p.y-.24*p.x+.21*r);
           vec3 blue=mix(vec3(.46,.66,.93),vec3(.52,.46,.65),sunset);
           vec3 rim=mix(vec3(1.2,1.3,1.5),vec3(1.8,1.32,.87),sunset);
-          gl_FragColor=vec4(mix(blue,rim,light),.76*(1.-smoothstep(.36,1.,r)));
+          gl_FragColor=vec4(mix(blue,rim,light),.57*(1.-smoothstep(.36,1.,r)));
           #include <colorspace_fragment>
         }`}/>
   </instancedMesh>;
@@ -608,7 +617,7 @@ function HarborModels({id}:{id:string}){
     case "loguetown":return <PortModel name="logue" scale={[.55,.8,.55]} position={[-6,.25,-6]}/>;
     case "skypiea":return <>
       <PortModel name="shandora" scale={[.19,.34,.18]} position={[-7,34,-5]}/>
-      <PortModel name="angel" scale={.56} position={[22,29,10]}/>
+      <PortModel name="angel" scale={.64} position={[22,30.4,10]}/>
     </>;
     case "fishman-island":return <PortModel name="coral" scale={[.142,.3,.142]} position={[0,-6.5,0]}/>;
     default:return null;
@@ -668,14 +677,30 @@ function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;stil
   </group>;
 }
 
+// A rapid Burst can cross the detail threshold in one frame. Warm just
+// the next stop during the preceding encounter, without mounting its meshes.
+const onward:Record<string,string[]> = {
+  "lost-navigation":["canals"], marineford:["future"], egghead:["logue"],
+  loguetown:["shandora","angel"], skypiea:["coral"]
+};
+
 function Nearby({spot,phase,quality,still}:{
   spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;
 }) {
   const [lod,setLod]=useState(0);
+  React.useEffect(()=>{
+    if(lod!==2)return;
+    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+    if(connection?.saveData)return;
+    if(spot.id==="water-7")useTexture.preload("/models/ports/marine.webp");
+    for(const file of onward[spot.id]??[]){
+      useGLTF.preload("/models/ports/"+file+".glb","/draco/");
+    }
+  },[lod,spot]);
   useFrame(({camera})=>{
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
-    const next=!active||d>1050?0:d<(quality.tier==="low"?335:460)?2:1;
+    const next=!active||d>1050?0:d<(quality.tier==="low"?360:460)?2:1;
     if(next!==lod)setLod(next);
   });
   if(!lod)return null;

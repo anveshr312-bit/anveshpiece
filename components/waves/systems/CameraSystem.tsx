@@ -150,6 +150,7 @@ export function CameraSystem({
     const dt = Math.min(delta, 0.1);
     const aspect = size.width / Math.max(size.height, 1);
     const heroFov = computeResponsiveHeroFov(aspect);
+    let portraitVoyage = 0;
     const portraitWeight = aspect < 1.0 ? THREE.MathUtils.clamp((1.0 - aspect) / 0.35, 0, 1) : 0;
 
     if (!isFreeRoam) {
@@ -236,6 +237,10 @@ export function CameraSystem({
           _pos.copy(camTransform.position);
           _lookAt.copy(camTransform.lookAt);
 
+          // Keep the ship and the outer quay together on narrow phones.
+          portraitVoyage = (1-wHero) * (1-THREE.MathUtils.smoothstep(aspect,.44,.72));
+          _pos.addScaledVector(shipTransform.tangent,-48*portraitVoyage);
+
           if (portraitWeight > 0.001 && wHero > 0.001) {
             _pos.lerp(_portraitCam, portraitWeight * wHero);
             _lookAt.lerp(_portraitLook, portraitWeight * wHero);
@@ -282,7 +287,7 @@ export function CameraSystem({
             )
           : BASE_FOV;
       const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
-      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
+      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + portraitVoyage*12 + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
       if (Math.abs(nextFov - cam.fov) > 0.001) {

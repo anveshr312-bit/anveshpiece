@@ -45,8 +45,8 @@ export function ReflectionTextSystem({
 
     let targetOpacity = 0;
     const portrait = size.height > size.width;
-    const targetScale = portrait ? .91 : size.width < 900 ? .72 : .79;
-    groupRef.current.position.set(portrait ? -6 : size.width < 1050 ? 6 : 1, 79.06, portrait ? -344 : -301);
+    const targetScale = portrait ? .78 : size.width < 900 ? .72 : .79;
+    groupRef.current.position.set(portrait ? -13 : size.width < 1050 ? 6 : 1, 79.06, portrait ? -312 : -301);
 
     if (
       journeyPhase === JourneyPhase.ASSEMBLY ||
