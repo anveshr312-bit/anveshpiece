@@ -401,38 +401,96 @@ function Windmill({x,still}:{x:number;still:boolean}) {
   </group>;
 }
 
-function Gulls({still,count}:{still:boolean;count:number}) {
-  const flock=useRef<THREE.Group>(null);
-  useFrame((_,dt)=>{if(flock.current&&!still) flock.current.rotation.y+=dt*.33});
-  return <group ref={flock} position={[0,13,8]}>
-    {Array.from({length:count},(_,i)=><group key={i} position={[9-i*4,i*1.5,7+i*3]}>
-      {[-1,1].map(s=><mesh key={s} rotation-z={s*.42} position={[s*.62,0,0]}>
-        <boxGeometry args={[1.45,.19,.44]}/><meshBasicMaterial color="white"/>
-      </mesh>)}
-    </group>)}
-  </group>;
+function NewsCooFlock({still,count=2,parentScale=1,baseHeight=42,radius=58}:{
+  still:boolean; count?:number; parentScale?:number; baseHeight?:number; radius?:number;
+}) {
+  const {scene}=useGLTF("/models/ports/coo.glb","/draco/");
+  const birdsRef=useRef<Array<THREE.Group | null>>([]);
+  const time=useRef(0);
+  const flapUniforms=useMemo(()=>Array.from({length:count},(_,i)=>({
+    uFlapTime:{value:i*1.9},
+  })),[count]);
+  const birdModels=useMemo(()=>Array.from({length:count},(_,i)=>{
+    const copy=scene.clone();
+    const uFlap=flapUniforms[i].uFlapTime;
+    copy.traverse(child=>{
+      if(!(child instanceof THREE.Mesh))return;
+      const mats=Array.isArray(child.material)?child.material:[child.material];
+      const cloned=mats.map(raw=>{
+        const mat=raw.clone();
+        if(child.name.includes("Primary")){
+          // Real GPU wing-flapping deformation around shoulder joints (±0.65 in local coo coords)
+          mat.onBeforeCompile=(shader:THREE.WebGLProgramParametersWithUniforms)=>{
+            shader.uniforms.uFlapTime=uFlap;
+            shader.vertexShader="uniform float uFlapTime;\n"+shader.vertexShader.replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+               float wingSpan = abs(transformed.x);
+               float hinge = clamp((wingSpan - 0.58) / 5.9, 0.0, 1.0);
+               if (hinge > 0.0) {
+                 float flap = sin(uFlapTime) - 0.24 * sin(2.0 * uFlapTime);
+                 float angle = flap * (0.62 * hinge + 0.16 * hinge * hinge);
+                 float dx = wingSpan - 0.58;
+                 float s = sin(angle);
+                 float c = cos(angle);
+                 float rx = 0.58 + dx * c;
+                 float ry = transformed.y + dx * s;
+                 transformed.x = (transformed.x >= 0.0 ? rx : -rx);
+                 transformed.y = ry;
+                 transformed.z += flap * hinge * 0.22;
+               }`
+            );
+          };
+          mat.needsUpdate=true;
+        }
+        return mat;
+      });
+      child.material=Array.isArray(child.material)?cloned:cloned[0];
+    });
+    return copy;
+  }),[scene,count,flapUniforms]);
+  React.useEffect(()=>()=>{
+    birdModels.forEach(m=>m.traverse(obj=>{
+      if(!(obj instanceof THREE.Mesh))return;
+      const mats=Array.isArray(obj.material)?obj.material:[obj.material];
+      mats.forEach(mat=>mat.dispose());
+    }));
+  },[birdModels]);
+  // Realistic courier gull wingspan (~3.6m world scale vs 45m lighthouse!)
+  const worldScale=0.28/Math.max(0.5,parentScale);
+  useFrame((_,dt)=>{
+    if(still)return;
+    const step=Math.min(0.08,dt);
+    const t=(time.current+=step);
+    for(let i=0;i<count;i++){
+      const g=birdsRef.current[i];
+      if(!g)continue;
+      const speed=0.22+i*0.045;
+      const a=t*speed+i*2.35;
+      const r=(radius+i*14)/parentScale;
+      const flapPhase=t*(6.2+i*0.7)+i*1.9;
+      flapUniforms[i].uFlapTime.value=flapPhase;
+      const flapLift=-Math.sin(flapPhase)*0.55;
+      g.position.set(
+        r*Math.sin(a),
+        (baseHeight+i*7+Math.sin(a*2.4)*3.5+flapLift)/parentScale,
+        (r*0.78)*Math.cos(a)
+      );
+      g.rotation.set(0.06*Math.cos(flapPhase),a+Math.PI/2,-0.14*Math.sin(a));
+    }
+  });
+  return <>{birdModels.map((m,i)=>(
+    <group key={i} ref={el=>{birdsRef.current[i]=el;}} scale={worldScale}>
+      <primitive object={m} dispose={null}/>
+    </group>
+  ))}</>;
 }
 
 function scenery(v:Village,id:string){
   if(id==="home"){
-    v.put("terrain","#ffffff",0,-.72,0,24,1,24);
-    v.outcrop(-19,-11,8);
-    v.outcrop(19,-7,6);
-    v.palm(13,13,.97);
-    v.palm(-10,16,.8);
-    // Leave the harbour mouth open between the headlands.
-    for(let j=0;j<4;j++){
-      const x=-18+j*12, h=[12,22,17,8][j];
-      v.put("hill","#50784a",x,0,-24,12,h,12);
-      for(let k=0;k<36;k++){
-        const a=2.4*k,r=Math.sqrt(k/36);
-        v.tree(x+10*r*Math.sin(a),h*Math.sqrt(1-r*r)-1,-24+10*r*Math.cos(a),.48+.34*Math.cos(a)**2);
-      }
-    }
-    // One working mill on the ridge above the village.
-    v.put("drum",cream,-12,7,0,2.35,11,2.35);
-    v.put("cone",tile,-12,14,0,3.7,4,3.7,Math.PI/4);
-    pier(v);
+    // Hero Foosha Island now uses FooshaIsland.glb (foosha_island.glb) with its own
+    // village, north coast, lighthouse, cove jetty, foliage, and 10 animated windmills.
+    return;
   }
   if(id==="water-7"){
     // Water 7 now uses the standalone Water7Cinematic GLB model (water7_cinematic.glb),
@@ -537,12 +595,16 @@ function skyArchipelago(v:Village){
 
 // Mesh copies share immutable geometry and textures from the loader cache.
 // Keep the original painted lighting and tint it with the voyage's sun.
-function PortModel({name,scale,position,turn=0}:{
-  name:string; scale:number; position:[number,number,number]; turn?:number;
+function PortModel({name,scale,position,turn=0,still=false}:{
+  name:string; scale:number; position:[number,number,number]; turn?:number; still?:boolean;
 }) {
-  const {scene}=useGLTF("/models/ports/"+name+".glb","/draco/");
-  const model=useMemo(()=>{
+  const {scene,animations}=useGLTF("/models/ports/"+name+".glb","/draco/");
+  const flowTime=useRef(0);
+  const foliageWind=useRef({value:0});
+  const {model,mixer,animatedFlows,extraTex}=useMemo(()=>{
     const copy=scene.clone();
+    const animatedFlows:Array<{mat:THREE.MeshStandardMaterial;tex:THREE.Texture;kind:"falls"|"foam"}>=[];
+    const extraTex:THREE.Texture[]=[];
     copy.traverse(child=>{
       if(!(child instanceof THREE.Mesh))return;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -552,8 +614,8 @@ function PortModel({name,scale,position,turn=0}:{
           child.visible = false;
         }
         if (mat.map) {
-          mat.map.anisotropy = name === "water7_cinematic" ? 8 : 4;
-          if (mat.name && (mat.name.startsWith("W7_Stone") || mat.name.startsWith("W7_Roof") || mat.name.startsWith("W7_Wood"))) {
+          mat.map.anisotropy = (name === "water7_cinematic" || name === "foosha_island" || name === "marineford_upgraded") ? 8 : 4;
+          if (mat.name && (mat.name.startsWith("W7_Stone") || mat.name.startsWith("W7_Roof") || mat.name.startsWith("W7_Wood") || mat.name.startsWith("W7_Falls") || mat.name.startsWith("W7_Foam"))) {
             mat.map.wrapS = THREE.RepeatWrapping;
             mat.map.wrapT = THREE.RepeatWrapping;
           }
@@ -562,6 +624,44 @@ function PortModel({name,scale,position,turn=0}:{
           mat.normalMap.anisotropy = 8;
           mat.normalMap.wrapS = THREE.RepeatWrapping;
           mat.normalMap.wrapT = THREE.RepeatWrapping;
+        }
+        if (mat.isMeshStandardMaterial && name === "marineford_upgraded") {
+          mat.envMapIntensity = 0.62;
+          const mn = (mat.name || "").toLowerCase();
+          if (mn.includes("leaves")) {
+            mat.side = THREE.DoubleSide;
+            mat.alphaTest = 0.35;
+          }
+          mat.needsUpdate = true;
+          return mat;
+        }
+        if (mat.isMeshStandardMaterial && name === "foosha_island") {
+          mat.envMapIntensity = 0.72;
+          const mn = (mat.name || "").toLowerCase();
+          const hasVcol = !!child.geometry.getAttribute("color");
+          if (mn.includes("volumetricfoliage") || hasVcol) {
+            mat.vertexColors = true;
+            mat.roughness = 0.65;
+            // Subtle organic wind sway on Foosha's 320 volumetric 3D canopies
+            mat.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+              shader.uniforms.uWindTime = foliageWind.current;
+              shader.vertexShader = "uniform float uWindTime;\n" + shader.vertexShader.replace(
+                "#include <begin_vertex>",
+                `#include <begin_vertex>
+                 float hMask = clamp((transformed.y - 1.5) * 0.18, 0.0, 1.0);
+                 float gust = sin(uWindTime * 1.45 + transformed.x * 0.22 + transformed.z * 0.18);
+                 transformed.x += gust * 0.14 * hMask;
+                 transformed.z += cos(uWindTime * 1.15 + transformed.x * 0.16) * 0.09 * hMask;`
+              );
+            };
+          } else if (mn.includes("-alpha") && !mn.includes("noalpha")) {
+            mat.side = THREE.DoubleSide;
+            mat.alphaTest = 0.5;
+            mat.transparent = false;
+            mat.roughness = 0.65;
+          }
+          mat.needsUpdate = true;
+          return mat;
         }
         if (mat.isMeshStandardMaterial && name === "water7_cinematic") {
           mat.envMapIntensity = 0.55;
@@ -581,8 +681,28 @@ function PortModel({name,scale,position,turn=0}:{
             mat.color.set("#9ce9ff");
             mat.emissive.set("#168ec4");
             mat.emissiveIntensity = 0.38;
+            if (mat.map) {
+              const flowTex = mat.map.clone();
+              flowTex.wrapS = THREE.RepeatWrapping;
+              flowTex.wrapT = THREE.RepeatWrapping;
+              flowTex.anisotropy = 8;
+              flowTex.needsUpdate = true;
+              mat.map = flowTex;
+              extraTex.push(flowTex);
+              animatedFlows.push({mat, tex: flowTex, kind: "falls"});
+            }
           } else if (mn.startsWith("W7_Foam")) {
             mat.side = THREE.DoubleSide;
+            if (mat.map) {
+              const foamTex = mat.map.clone();
+              foamTex.wrapS = THREE.RepeatWrapping;
+              foamTex.wrapT = THREE.RepeatWrapping;
+              foamTex.anisotropy = 8;
+              foamTex.needsUpdate = true;
+              mat.map = foamTex;
+              extraTex.push(foamTex);
+              animatedFlows.push({mat, tex: foamTex, kind: "foam"});
+            }
           } else if (mn.includes("-Alpha")) {
             mat.side = THREE.DoubleSide;
             mat.alphaTest = 0.42;
@@ -607,13 +727,47 @@ function PortModel({name,scale,position,turn=0}:{
       });
       child.material = Array.isArray(child.material) ? cloned : cloned[0];
     });
-    return copy;
-  },[scene,name]);
-  React.useEffect(()=>()=>model.traverse(m=>{
-    if(!(m instanceof THREE.Mesh)) return;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    mats.forEach(mat => mat.dispose());
-  }),[model]);
+    let animMixer: THREE.AnimationMixer | null = null;
+    if (animations && animations.length > 0) {
+      animMixer = new THREE.AnimationMixer(copy);
+      for (const clip of animations) {
+        const action = animMixer.clipAction(clip);
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.play();
+      }
+    }
+    return {model: copy, mixer: animMixer, animatedFlows, extraTex};
+  },[scene,animations,name]);
+  useFrame((_,delta)=>{
+    if(still)return;
+    const dt=Math.min(delta,0.1);
+    if(mixer) mixer.update(dt);
+    if(name==="foosha_island") foliageWind.current.value+=dt;
+    if(animatedFlows.length){
+      const t=(flowTime.current+=dt);
+      for(let i=0;i<animatedFlows.length;i++){
+        const f=animatedFlows[i];
+        if(f.kind==="falls"){
+          // UV w = +Y (upwards); increasing offset.y scrolls water strictly downwards from fountain to sea
+          f.tex.offset.y=(t*0.58)%1;
+          f.tex.offset.x=Math.sin(t*0.85)*0.025;
+          f.mat.emissiveIntensity=0.36+0.10*Math.sin(t*2.6);
+        }else{
+          f.tex.offset.x=Math.sin(t*0.72)*0.06;
+          f.tex.offset.y=Math.cos(t*0.92)*0.06;
+        }
+      }
+    }
+  });
+  React.useEffect(()=>()=>{
+    if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
+    extraTex.forEach(t=>t.dispose());
+    model.traverse(m=>{
+      if(!(m instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach(mat => mat.dispose());
+    });
+  },[model,mixer,extraTex]);
   return <primitive object={model} scale={scale} position={position} rotation-y={turn} dispose={null}/>;
 }
 
@@ -712,17 +866,18 @@ function PearlDome(){
   </mesh>;
 }
 
-function HarborModels({id}:{id:string}){
+function HarborModels({id,still}:{id:string;still:boolean}){
   switch(id){
-    case "home":return <PortModel name="dawn" scale={1.26} position={[0,.82,9]}/>;
-    case "water-7":return <PortModel name="water7_cinematic" scale={.48} position={[0,0,0]} turn={0}/>;
-    case "egghead":return <PortModel name="future" scale={.36} position={[0,.5,0]}/>;
-    case "loguetown":return <PortModel name="logue" scale={.47} position={[-6,1.05,-5]}/>;
+    case "home":return <PortModel name="foosha_island" scale={1.06} position={[0,.15,0]} turn={.20} still={still}/>;
+    case "water-7":return <PortModel name="water7_cinematic" scale={.48} position={[0,0,0]} turn={0} still={still}/>;
+    case "marineford":return <PortModel name="marineford_upgraded" scale={.19} position={[0,.25,0]} turn={0} still={still}/>;
+    case "egghead":return <PortModel name="future" scale={.36} position={[0,.5,0]} still={still}/>;
+    case "loguetown":return <PortModel name="logue" scale={.47} position={[-6,1.05,-5]} still={still}/>;
     case "skypiea":return <>
-      <PortModel name="shandora" scale={.29} position={[-7,34,-5]}/>
-      <PortModel name="angel" scale={.8} position={[30,30.4,10]}/>
+      <PortModel name="shandora" scale={.29} position={[-7,34,-5]} still={still}/>
+      <PortModel name="angel" scale={.8} position={[30,30.4,10]} still={still}/>
     </>;
-    case "fishman-island":return <PortModel name="coral" scale={.171} position={[0,-2.9,0]}/>;
+    case "fishman-island":return <PortModel name="coral" scale={.171} position={[0,-2.9,0]} still={still}/>;
     default:return null;
   }
 }
@@ -762,20 +917,20 @@ function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;stil
     return Array.from(v.batches);
   },[spot,close,painted]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw} scale={geography[spot.id].scale}>
-    {painted && <HarborModels id={spot.id}/>}
+    {painted && <HarborModels id={spot.id} still={still}/>}
     {painted && spot.id==="skypiea" && <CloudShelf still={still}/>}
     {painted && spot.id==="fishman-island" && <PearlDome/>}
-    {spot.id==="marineford" && <LocalFallback fallback={null}><MarineSign/></LocalFallback>}
+    {!painted && spot.id==="marineford" && <LocalFallback fallback={null}><MarineSign/></LocalFallback>}
     {batches.length>0 && batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts} still={still} detailed={close}/>)}
     {close && spot.id==="water-7" &&
-      <group position={[4,16,4]}><Gulls count={3} still={still}/></group>}
+      <LocalFallback fallback={null}><NewsCooFlock count={3} still={still} parentScale={geography[spot.id].scale} baseHeight={118} radius={165}/></LocalFallback>}
+    {close && spot.id==="marineford" &&
+      <LocalFallback fallback={null}><NewsCooFlock count={2} still={still} parentScale={geography[spot.id].scale} baseHeight={135} radius={210}/></LocalFallback>}
     {close && spot.id==="loguetown" &&
-      <group position={[12,9,11]}><Gulls count={3} still={still}/></group>}
-    {spot.id==="lost-navigation" && <Gulls count={1} still/>}
+      <LocalFallback fallback={null}><NewsCooFlock count={2} still={still} parentScale={geography[spot.id].scale} baseHeight={68} radius={95}/></LocalFallback>}
     {spot.id==="home" && <>
-      <Windmill x={-12} still={still}/>
-      {painted?<LocalFallback fallback={null}><NewsCoo still={still}/></LocalFallback>:<Windmill x={12} still={still}/>}
-      {close && <Gulls still={still} count={3}/>}
+      {!painted && <Windmill x={-12} still={still}/>}
+      {painted?<LocalFallback fallback={null}><NewsCooFlock count={3} still={still} parentScale={geography[spot.id].scale} baseHeight={58} radius={140}/></LocalFallback>:<Windmill x={12} still={still}/>}
     </>}
   </group>;
 }
@@ -783,11 +938,11 @@ function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;stil
 // A rapid Burst can cross the detail threshold in one frame. Warm just
 // the next stop during the preceding encounter, without mounting its meshes.
 const onward:Record<string,string[]> = {
-  home:["water7_cinematic"], "lost-navigation":["water7_cinematic"], marineford:["future"],
-  egghead:["logue"], loguetown:["shandora","angel"], skypiea:["coral"]
+  home:["water7_cinematic"], "lost-navigation":["water7_cinematic"], "water-7":["marineford_upgraded"],
+  marineford:["future"], egghead:["logue"], loguetown:["shandora","angel"], skypiea:["coral"]
 };
 
-const PAINTED_IDS = new Set(["home","water-7","egghead","loguetown","skypiea","fishman-island"]);
+const PAINTED_IDS = new Set(["home","water-7","marineford","egghead","loguetown","skypiea","fishman-island"]);
 
 function Nearby({spot,phase,quality,still}:{
   spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;
@@ -821,8 +976,9 @@ function Nearby({spot,phase,quality,still}:{
 }
 
 const ALL_PORT_PRELOADS = [
+  "foosha_island",
   "water7_cinematic",
-  "dawn",
+  "marineford_upgraded",
   "future",
   "logue",
   "shandora",

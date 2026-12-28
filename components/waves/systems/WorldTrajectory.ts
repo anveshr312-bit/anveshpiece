@@ -17,38 +17,56 @@ export const SHIP_HERO_ROTATION = 5.7; // radians (~326.5 deg)
 const T0_X = Math.sin(SHIP_HERO_ROTATION); // -0.5506855
 const T0_Z = Math.cos(SHIP_HERO_ROTATION); //  0.8347127
 
-const COLLINEAR_DIST = 500;
+// Winding real-world Grand Line sea route (NOT a perfect circle):
+// Sweeps out southwest from Foosha harbor -> curves RIGHT around Uncharted Reef ->
+// bends LEFT past colossal Water 7 -> long channel curving RIGHT to Marineford ->
+// dramatic outer western bend & inward S-curve bay into Egghead -> zigzags past
+// Loguetown -> Skypiea -> Fish-Man Island -> clean deep-water return EAST of Foosha.
+const COLLINEAR_DIST = 480;
 
 const P0 = new THREE.Vector3().copy(SHIP_HERO_POS);
-const P1 = new THREE.Vector3(P0.x + T0_X * COLLINEAR_DIST, -1, P0.z + T0_Z * COLLINEAR_DIST); // (-232.34, -1, 226.16) - Harbor exit
-const P2 = new THREE.Vector3(-800, -1, 750);    // Northern open sea
-const P3 = new THREE.Vector3(-1550, -1, 500);   // Northern horizon arc
-const P4 = new THREE.Vector3(-1900, -1, -300);  // Approaching western misty waters
-const P5 = new THREE.Vector3(-1750, -1, -1100); // Prologue waters (t ≈ 0.50)
-const P6 = new THREE.Vector3(-1100, -1, -1900); // Southern sea transition
-const P7 = new THREE.Vector3(-200, -1, -2250);  // Distant southern ocean
-const P8 = new THREE.Vector3(750, -1, -1950);   // Sweeping eastward
-const P9 = new THREE.Vector3(1200, -1, -1250);  // Eastern sea return arc
-const P10 = new THREE.Vector3(P0.x - T0_X * COLLINEAR_DIST, -1, P0.z - T0_Z * COLLINEAR_DIST); // (318.34, -1, -608.56) - Collinear approach corridor
+const P1 = new THREE.Vector3(P0.x + T0_X * 360, -1, P0.z + T0_Z * 360);
+const P2 = new THREE.Vector3(-420, -1, 680);
+const P3 = new THREE.Vector3(-1180, -1, 860);
+const P4 = new THREE.Vector3(-1880, -1, 420);
+const P5 = new THREE.Vector3(-2120, -1, -480);
+const P6 = new THREE.Vector3(-2620, -1, -1350);
+const P7 = new THREE.Vector3(-1980, -1, -2180);
+const P8 = new THREE.Vector3(-1020, -1, -2060);
+const P9 = new THREE.Vector3(-240, -1, -2680);
+const P10 = new THREE.Vector3(820, -1, -2420);
+const P11 = new THREE.Vector3(1480, -1, -1620);
+const P12 = new THREE.Vector3(1060, -1, -820);
+const P13 = new THREE.Vector3(P0.x - T0_X * COLLINEAR_DIST, -1, P0.z - T0_Z * COLLINEAR_DIST);
 
 export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
-  [P0, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10],
+  [P0, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, P13],
   true, // Closed loop
   "catmullrom",
   0.5 // Centripetal parameterization for smooth curvature with no loops
 );
 
-// Units are shared by the route, camera, foam and LOD. The last 50 m of
-// open water are measured from the outside of the shelf, not its centre.
+// Units are shared by the route, camera, foam and LOD.
 export const geography:Record<string,{scale:number;radius:number;height:number}>={
-  home: {scale:3.4,radius:102,height:82},
+  home: {scale:3.4,radius:195,height:120},
   "water-7": {scale:3.4,radius:162,height:155},
-  marineford: {scale:2.85,radius:105,height:127},
+  marineford: {scale:3.2,radius:262,height:155},
   egghead: {scale:3.25,radius:101,height:124},
   loguetown: {scale:3.15,radius:106,height:75},
   skypiea: {scale:1.68,radius:102,height:129},
   "fishman-island": {scale:3.4,radius:108,height:92},
   "lost-navigation": {scale:1.45,radius:37,height:36},
+};
+
+// Alternate islands across BOTH port (+1, left) and starboard (-1, right) sides
+const PORT_SIDES: Record<string, number> = {
+  "lost-navigation": 1,
+  "water-7": -1,
+  marineford: 1,
+  egghead: -1,
+  loguetown: 1,
+  skypiea: -1,
+  "fishman-island": 1,
 };
 
 // Landmark coordinates share the trajectory's arc-length parameter.
@@ -57,16 +75,19 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
   const [start,end]=progressRange, mid=(start+end)/2;
   const p=worldTrajectorySpline.getPointAt(mid);
   const dir=worldTrajectorySpline.getTangentAt(mid);
-  const side=id==="fishman-island" || id==="lost-navigation" ? 1 : -1;
-  const reach=geography[id].radius+52;
-  // Orient Water 7's front lagoon (+Z in glTF: Grand Station, Docks 2 & 3, waterfalls) directly toward the arrival camera
+  const side=PORT_SIDES[id] ?? -1;
+  const reach=geography[id].radius+78;
+  // Orient Water 7 & Marineford front facades (+Z in glTF) directly toward the arrival camera on either side
   const yaw=id==="water-7"
-    ? Math.atan2(dir.z*side,-dir.x*side)+.96*side
-    : Math.atan2(-dir.x,-dir.z)-side*.55;
+    ? Math.atan2(dir.z*side,-dir.x*side)+.92*side
+    : id==="marineford"
+      ? Math.atan2(dir.z*side,-dir.x*side)+1.02*side
+      : Math.atan2(-dir.x,-dir.z)-side*.55;
   return [{id,start,mid,end,side,x:p.x-dir.z*side*reach,z:p.z+dir.x*side*reach,yaw}];
 });
 
-export const homePort={id:"home",x:-50,z:-341,yaw:0};
+// Positioned cleanly behind the hero bay with wide open water on both departure AND return arcs
+export const homePort={id:"home",x:-120,z:-475,yaw:0};
 export const coasts=[homePort,...ports].filter(p=>p.id!=="skypiea")
   .map(p=>new THREE.Vector3(p.x,p.z,geography[p.id].radius));
 
@@ -174,7 +195,7 @@ export function getCameraWorldTransform(
   // narrow displays, without stretching the scene or its reflection.
   const narrow=1-THREE.MathUtils.smoothstep(aspect,.46,.82);
   const distance=large
-    ? (port?.id==="water-7" ? size.radius*2.42 : size.radius*3.24)+145*narrow
+    ? (port?.id==="water-7" ? size.radius*2.42 : port?.id==="marineford" ? size.radius*2.52 : size.radius*3.24)+145*narrow
     : 191+96*narrow;
   const chase=130-Math.cos(normT*Math.PI*2)*12;
   const radius = THREE.MathUtils.lerp(THREE.MathUtils.lerp(chase,distance,approach),
@@ -195,28 +216,27 @@ export function getCameraWorldTransform(
 
   if(port && size){
     const side=approach*port.side;
-    const lateral=side*(large?62:12);
+    const isEpic = port.id==="water-7" || port.id==="marineford" || port.id==="egghead" || port.id==="skypiea";
+    const lateral=side*(port.id==="marineford"?74:isEpic?68:14);
     _camPos.x-=Math.cos(orbit)*lateral;
     _camPos.z+=Math.sin(orbit)*lateral;
-    _camPos.y+=approach*(port.id==="water-7"?24:(large?46:11));
-    _lookAt.y+=approach*(port.id==="water-7"?size.height*.34-4:(size.height*.42-10));
-    // Track the outer rampart during the approach. A fixed offset misses
-    // the fortress as the spline bends, especially just after the midpoint.
-    let pan=side*(large?size.radius*1.19:48);
+    // Dramatic low-angle heroic swells for epic landmarks (sweeping up as the ship closes in)
+    const camElev = port.id==="water-7" ? 20
+      : port.id==="marineford" ? 24
+      : port.id==="skypiea" ? 54
+      : port.id==="egghead" ? 36
+      : large ? 42 : 11;
+    _camPos.y+=approach*camElev;
+    const lookElev = port.id==="water-7" ? size.height*.35-2
+      : port.id==="marineford" ? size.height*.39-4
+      : port.id==="skypiea" ? size.height*.52
+      : size.height*.40-8;
+    _lookAt.y+=approach*lookElev;
+    // Sweeping horizontal pan frames each island monumentally while keeping the Sunny visible across from it
+    let pan=side*(large?size.radius*1.08:48);
     if(port.id==="water-7")pan=side*size.radius*.96;
-    if(port.id==="marineford"){
-      const dx=port.x-_camPos.x,dz=port.z-_camPos.z;
-      const right=dx*Math.cos(orbit)-dz*Math.sin(orbit);
-      const ahead=-dx*Math.sin(orbit)-dz*Math.cos(orbit);
-      const extent=Math.asin(Math.min(.95,size.radius/Math.hypot(right,ahead)));
-      const edge=Math.atan2(right,ahead)+port.side*extent;
-      const halfWidth=Math.atan(THREE.MathUtils.clamp(aspect,.44,16/9)*
-        Math.tan(THREE.MathUtils.degToRad(aspect<1?31:12.5)));
-      const margin=halfWidth*.89;
-      const target=THREE.MathUtils.clamp(edge-port.side*margin,-.529,.529);
-      const tracking=1-THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),.002,.016);
-      pan=THREE.MathUtils.lerp(pan,-lateral+radius*Math.tan(target),tracking);
-    }
+    if(port.id==="marineford")pan=side*size.radius*.82;
+    if(port.id==="skypiea")pan=side*size.radius*1.05;
     _lookAt.x += Math.cos(orbit)*pan;
     _lookAt.z -= Math.sin(orbit)*pan;
   }
