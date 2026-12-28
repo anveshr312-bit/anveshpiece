@@ -328,7 +328,7 @@ export function OceanSystem({
         journeyManager.phase === JourneyPhase.LEAVING_MIST ||
         journeyManager.phase === JourneyPhase.EXPLORING ||
         journeyManager.phase === JourneyPhase.DESTINATION_ENCOUNTER;
-      const targetActive = shipVisible ? 1.0 : 0.0;
+      const targetActive = shipVisible && journeyManager.burstLift<1 ? 1.0 : 0.0;
       mat.uniforms.uShipActive.value = THREE.MathUtils.damp(
         mat.uniforms.uShipActive.value,
         targetActive,
@@ -353,9 +353,9 @@ export function OceanSystem({
     const sx = pos.x - dir.x * 9;
     const sz = pos.z - dir.y * 9;
     // Do not connect discontinuities on menu return, teleport or resume.
-    if (journeyManager.phase !== JourneyPhase.EXPLORING ||
+    if (journeyManager.burstLift>1 || journeyManager.phase !== JourneyPhase.EXPLORING ||
         (count && Math.hypot(sx-trail[0].x, sz-trail[0].y) > 160)) count = 0;
-    if (journeyManager.phase === JourneyPhase.EXPLORING && sailingSpeed > .5) {
+    if (journeyManager.burstLift<=1 && journeyManager.phase === JourneyPhase.EXPLORING && sailingSpeed > .5) {
       if (!count || count === 1 || trail[1].z >= .12) {
         count = Math.min(count+1,32);
         for (let i=count-1; i>0; i--) trail[i].copy(trail[i-1]);

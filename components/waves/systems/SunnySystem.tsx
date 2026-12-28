@@ -38,6 +38,9 @@ export function SunnySystem({
   const entryProgress = useRef(0);
   const spray = useRef<THREE.Points>(null);
   const drops = React.useMemo(() => new Float32Array(96 * 3), []);
+  const shock = useRef<THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>>(null);
+  const jet = useRef<THREE.Group>(null);
+  const pose = React.useMemo(()=>new THREE.Euler(0,0,0,"YXZ"),[]);
   const wind = useRef({ value: 0 });
 
   // Calibrate GLB materials for crisp sunlight/shadow separation & warm natural timber/sails
@@ -166,7 +169,7 @@ export function SunnySystem({
 
     shipRef.current.position.copy(currentPos.current);
     shipRef.current.scale.setScalar(SHIP_SCALE);
-    shipRef.current.rotation.y = headingY;
+
 
     const dx = currentPos.current.x - lastShipPos.current.x;
     const dz = currentPos.current.z - lastShipPos.current.z;
@@ -175,7 +178,7 @@ export function SunnySystem({
     const { x, z } = currentPos.current;
     const sea = sampleSea(x, z, t);
     const c = Math.cos(headingY), s = Math.sin(headingY);
-    shipRef.current.rotation.order = "YXZ";
+
     const pitchScale = 1.0 + Math.min(speed * 0.025, 0.5);
     const heave = sea.height;
     const roll =
@@ -183,9 +186,40 @@ export function SunnySystem({
     const pitch =
       -(sea.dx * s + sea.dz * c) * .68 * pitchScale * motionMul;
 
-    shipRef.current.position.y += heave;
-    shipRef.current.rotation.z = roll + bankRoll;
-    shipRef.current.rotation.x = pitch;
+    const age = reducedMotion ? Infinity : (performance.now()-journeyManager.burstAt)/1000;
+    const flight = THREE.MathUtils.clamp(age/1.2,0,1);
+    const lift = 12 * 4*flight*(1-flight);
+    const splash = age>=1.2 && age<1.85 ? 1-(age-1.2)/.65 : 0;
+    journeyManager.burstLift=lift;
+    shipRef.current.position.y += heave + lift;
+    pose.set(pitch - .32*Math.sin(2*Math.PI*flight),headingY,
+      roll + bankRoll + .12*Math.sin(Math.PI*flight));
+    shipRef.current.quaternion.setFromEuler(pose);
+    if (jet.current) {
+      jet.current.visible=age<.58 && shouldBeVisible && !fullyObscuredInPrologue;
+      if(jet.current.visible){
+        jet.current.position.copy(shipRef.current.position);
+        jet.current.quaternion.copy(shipRef.current.quaternion);
+        jet.current.translateZ(-10);
+        jet.current.scale.setScalar(Math.sin(Math.PI*age/.58));
+      }
+    }
+    if (shock.current) {
+      const ring=shock.current;
+      ring.visible=(age<.48 || splash>0) && shouldBeVisible && !fullyObscuredInPrologue;
+      if(ring.visible){
+        const u=splash>0 ? 1-splash : age/.48;
+        ring.position.set(x, -2.15+heave, z);
+        if(splash>0) ring.rotation.set(-Math.PI/2,0,0);
+        else {
+          ring.position.y+=lift+3;
+          ring.quaternion.copy(shipRef.current.quaternion);
+          ring.translateZ(-12-15*u);
+        }
+        ring.scale.setScalar(4+u*16);
+        ring.material.opacity=(1-u)*.9;
+      }
+    }
 
     // Sync shared ship state for Ocean wake & listeners
     journeyManager.shipPosition.x = currentPos.current.x;
@@ -199,7 +233,7 @@ export function SunnySystem({
     journeyManager.shipDirection.y = c;
 
     if (spray.current) {
-      const power = reducedMotion ? 0 : Math.min(1, speed / 14);
+      const power = reducedMotion || lift>1 ? 0 : Math.max(splash,Math.min(1, speed / 14));
       spray.current.visible = power > .05;
       if (spray.current.visible) {
         const dir = journeyManager.shipDirection;
@@ -213,6 +247,14 @@ export function SunnySystem({
           // Local -Y before the GLB root rotation, measured to the figurehead.
           drops[i*3+2] = 2968.1 * SHIP_SCALE - age * (6 + scatter * 4);
         }
+        if(splash>0){
+          for(let i=0;i<96;i++){
+            const angle=i*2.4, r=6+(1-splash)*12+Math.sin(i)*2;
+            drops[i*3]=Math.cos(angle)*r;
+            drops[i*3+1]=4*splash*(1-splash)*(3+5*Math.abs(Math.sin(i*3)));
+            drops[i*3+2]=Math.sin(angle)*r;
+          }
+        }
         spray.current.geometry.attributes.position.needsUpdate = true;
       }
     }
@@ -221,6 +263,17 @@ export function SunnySystem({
 
   return (
     <group renderOrder={1000}>
+      <mesh ref={shock} visible={false}>
+        <ringGeometry args={[.94,1,48]}/>
+        <meshBasicMaterial color="white" side={THREE.DoubleSide} transparent depthWrite={false} toneMapped={false}/>
+      </mesh>
+      <group ref={jet} visible={false}>
+        {[1,.56].map((s,i)=><mesh key={i} rotation-x={-Math.PI/2} position={[0,2,-9*s]}>
+          <cylinderGeometry args={[.2,3.8*s,18*s,16]}/>
+          <meshBasicMaterial color={i?"#fffbd1":"#85eeff"} transparent opacity={i?.95:.56}
+            blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false}/>
+        </mesh>)}
+      </group>
       <points ref={spray} visible={false} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[drops,3]} />

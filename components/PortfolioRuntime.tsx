@@ -61,6 +61,7 @@ export function PortfolioRuntime() {
 
   const [sailingProgress, setSailingProgress] = useState(0);
   const [worldMounted, setWorldMounted] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [isChartOpen, setIsChartOpen] = useState(false);
   const [hasScrolledOnce, setHasScrolledOnce] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
@@ -288,6 +289,22 @@ export function PortfolioRuntime() {
     });
   }, [nearbyDestination]);
 
+  const launchBurst = useCallback(() => {
+    if (isChartOpen || isPortraitBlocked || !journeyManager.launchBurst()) return;
+    // A short impulse on the same continuous route as wheel/touch input.
+    applyScrollDelta(35);
+    setCooldown(8);
+  }, [isChartOpen, isPortraitBlocked, applyScrollDelta]);
+
+  useEffect(() => {
+    if (!isExploring) { setCooldown(0); return; }
+    if (!cooldown) return;
+    const id = window.setTimeout(() => {
+      setCooldown(Math.max(0, Math.ceil((journeyManager.burstAt + 8000 - performance.now()) / 1000)));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown,isExploring]);
+
   // Exploration input listeners — strictly active only in EXPLORING and unblocked orientation
   useEffect(() => {
     if (!isExploring || isPortraitBlocked) return;
@@ -402,7 +419,11 @@ export function PortfolioRuntime() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isChartOpen) return;
-      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") {
+      if (e.code === "KeyB" && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        cancelMomentum();
+        launchBurst();
+      } else if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") {
         e.preventDefault();
         applyScrollDelta(e.key === "PageDown" ? 350 : 90);
       } else if (e.key === "ArrowUp" || e.key === "PageUp") {
@@ -443,6 +464,7 @@ export function PortfolioRuntime() {
     isPortraitBlocked,
     isChartOpen,
     applyScrollDelta,
+    launchBurst,
     canPromptNearby,
     openNearbyEncounter,
     handleReturnToMenu,
@@ -589,6 +611,14 @@ export function PortfolioRuntime() {
           )}
 
           {/* Non-intrusive contextual approach affordance */}
+          {!isChartOpen && journeyPhase === JourneyPhase.EXPLORING && (
+            <button type="button" className="voyage-control fixed z-[35] min-h-[44px] font-ui cursor-pointer disabled:cursor-default"
+              style={{right:"max(14px,env(safe-area-inset-right))",top:"max(14px,env(safe-area-inset-top))"}}
+              aria-label="Coup de Burst" aria-keyshortcuts="B" title="Coup de Burst (B)"
+              onClick={launchBurst} disabled={cooldown>0}>
+              {cooldown ? `Burst · ${cooldown}s` : viewport.isMobileDevice ? "Burst" : "Burst · B"}
+            </button>
+          )}
           {canPromptNearby && !isChartOpen && nearbyDestination && (
             <button
               type="button"

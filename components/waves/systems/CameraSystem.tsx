@@ -277,7 +277,8 @@ export function CameraSystem({
               THREE.MathUtils.smoothstep((spring.currentT - 0.5) * 2.0, 0.2, 0.95)
             )
           : BASE_FOV;
-      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov, BASE_FOV, MAX_DYNAMIC_FOV);
+      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.85;
+      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
       if (Math.abs(nextFov - cam.fov) > 0.001) {
