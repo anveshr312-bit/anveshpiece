@@ -5,6 +5,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
+import { journeyManager } from "./JourneyManager";
+import { ports } from "./WorldTrajectory";
 import { daylight } from "./EnvironmentController";
 
 const SKY_VERT = `
@@ -23,7 +25,7 @@ const SKY_FRAG = `
   varying vec2 vUv;
   varying vec3 vDirection;
   uniform vec3 uSun, uHorizon;
-  uniform float uSunset;
+  uniform float uSunset, uShafts;
   uniform float uOpacity;
   void main() {
     vec3 horizon = uHorizon;
@@ -42,16 +44,26 @@ const SKY_FRAG = `
     float sun = 1.-smoothstep(.021,.024,d);
     col += uSunset * vec3(1.,.6,.22)*(3.*sun + .68*exp(-12.*d));
 
+    // A soft shaft fans out below each break in the cloud cover.
+    if (uShafts > .001 && d < .52) {
+      float x = dot(view, normalize(cross(uSun,vec3(0.,1.,0.))));
+      float y = view.y-uSun.y;
+      float shafts = exp(-550.*pow(abs(x+.14-.54*y),2.))
+        + .65*exp(-850.*pow(abs(x+.055-.32*y),2.))
+        + .8*exp(-490.*pow(abs(x-.12+.55*y),2.));
+      col += vec3(.26,.18,.08)*shafts*uShafts*(1.-smoothstep(.04,.32,d));
+    }
+
     gl_FragColor = vec4(col, uOpacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> }) {
+function DaySky({ phaseInfoRef, rays }: { phaseInfoRef: MutableRefObject<PhaseInfo>; rays:boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(() => ({ uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset }), []);
+  const uniforms = useMemo(() => ({ uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset, uShafts: { value: 0 } }), []);
   const { camera } = useThree();
 
   useEffect(() => {
@@ -67,6 +79,10 @@ function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> })
     const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
 
+    const progress = THREE.MathUtils.euclideanModulo(journeyManager.sailingProgress,1);
+    const nearPort = rays && ports.some(p => Math.abs(p.mid-progress)<.056);
+    uniforms.uShafts.value = rays ? THREE.MathUtils.damp(uniforms.uShafts.value,
+      nearPort ? THREE.MathUtils.smoothstep(daylight.sunset.value,.82,1) : 0,4,dt) : 0;
     let targetOpacity = 0;
     if (phase === WorldPhase.WHITEOUT) {
       if (phaseProgress > 0.5) {
@@ -169,15 +185,16 @@ function StarField({
 
 export function SkySystem({
   phaseInfoRef,
-  starsCount = 2800,
+  rays, starsCount = 2800,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  rays:boolean;
   starsCount?: number;
 }) {
   return (
     <>
       <StarField phaseInfoRef={phaseInfoRef} count={starsCount} />
-      <DaySky phaseInfoRef={phaseInfoRef} />
+      <DaySky rays={rays} phaseInfoRef={phaseInfoRef} />
     </>
   );
 }

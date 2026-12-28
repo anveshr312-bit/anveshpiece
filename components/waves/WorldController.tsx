@@ -105,7 +105,7 @@ export function WorldController({
         segments={qualityBudget.globeSegments}
         anisotropy={qualityBudget.anisotropy}
       />
-      <SkySystem phaseInfoRef={phaseInfoRef} starsCount={qualityBudget.starsCount} />
+      <SkySystem rays={qualityBudget.tier==="high" && !reducedMotion} phaseInfoRef={phaseInfoRef} starsCount={qualityBudget.starsCount} />
       <CloudSystem reducedMotion={reducedMotion}
         phaseInfoRef={phaseInfoRef}
         sailingProgressRef={sailingProgressRef}
