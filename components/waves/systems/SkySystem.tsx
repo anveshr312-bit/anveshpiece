@@ -5,9 +5,13 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
+import { daylight } from "./EnvironmentController";
+
 const SKY_VERT = `
+  varying vec3 vDirection;
   varying vec2 vUv;
   void main() {
+    vDirection = position;
     vUv = uv;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
@@ -17,16 +21,26 @@ const SKY_VERT = `
 // rich daytime maritime sky that gives water Fresnel clean azure/cobalt tones.
 const SKY_FRAG = `
   varying vec2 vUv;
+  varying vec3 vDirection;
+  uniform vec3 uSun, uHorizon;
+  uniform float uSunset;
   uniform float uOpacity;
   void main() {
-    vec3 horizon = vec3(0.42, 0.76, 0.94);
+    vec3 horizon = uHorizon;
     vec3 mid     = vec3(0.09, 0.45, 0.85);
     vec3 zenith  = vec3(0.02, 0.21, 0.58);
 
     float h = abs(vUv.y - 0.5) * 2.0;
 
+    mid = mix(mid,vec3(.51,.27,.34),uSunset);
+    zenith = mix(zenith,vec3(.095,.09,.26),uSunset);
     vec3 col = mix(horizon, mid, smoothstep(0.0, 0.068, h));
     col = mix(col, zenith, smoothstep(0.068, 0.52, h));
+
+    vec3 view = normalize(vDirection);
+    float d = length(view-uSun);
+    float sun = 1.-smoothstep(.021,.024,d);
+    col += uSunset * vec3(1.,.6,.22)*(3.*sun + .68*exp(-12.*d));
 
     gl_FragColor = vec4(col, uOpacity);
     #include <tonemapping_fragment>
@@ -37,7 +51,7 @@ const SKY_FRAG = `
 function DaySky({ phaseInfoRef }: { phaseInfoRef: MutableRefObject<PhaseInfo> }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(() => ({ uOpacity: { value: 0 } }), []);
+  const uniforms = useMemo(() => ({ uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset }), []);
   const { camera } = useThree();
 
   useEffect(() => {

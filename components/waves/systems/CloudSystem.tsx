@@ -32,7 +32,7 @@ const dynamicOceanPuffs = OCEAN_CLOUDS.puffs.map((puff) => ({
 }));
 
 const FOG_COLOR_WHITE = new THREE.Color("#c2d8ea");
-const SEA_HAZE = new THREE.Color(.42,.76,.94);
+import { daylight } from "./EnvironmentController";
 const FOG_COLOR_WARM = new THREE.Color("#bcd7e6");
 const FOG_COLOR_MIST_SKY = new THREE.Color("#9cc2dc");
 const FOG_COLOR_MIST_DEEP = new THREE.Color("#163452");
@@ -128,7 +128,7 @@ export function CloudSystem({
     } else if (phase === WorldPhase.OCEAN || phase === WorldPhase.FREE_ROAM) {
       targetNear = 240;
       targetFar = 980;
-      targetColor = SEA_HAZE;
+      targetColor = daylight.horizon.value;
       // Mist is driven explicitly by JourneyManager (Departure -> Mist -> Prologue -> Leaving Mist),
       // NEVER automatically at sailing midpoint cycle = 0.50.
       const mist = journeyManager.mistIntensity;

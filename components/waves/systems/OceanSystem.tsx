@@ -9,7 +9,7 @@ import { Water } from "three-stdlib";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
-const SUN_DIR = new THREE.Vector3(48, 76, 40).normalize();
+import { daylight } from "./EnvironmentController";
 
 // Patch Three.js Water shader once per Water instance for rich maritime color depth,
 // clean Fresnel, title reflection contrast preservation, and hull/wake contact ripples.
@@ -17,6 +17,9 @@ function patchMaritimeWaterShader(water: Water) {
   const mat = water.material as THREE.ShaderMaterial;
 
   const reef=ports.find(port=>port.id==="fishman-island")!;
+  mat.uniforms.sunDirection = daylight.direction;
+  mat.uniforms.uSunset = daylight.sunset;
+  mat.uniforms.uHorizon = daylight.horizon;
   mat.uniforms.uReef = { value:new THREE.Vector2(reef.x,reef.z) };
   mat.uniforms.uShipPos = { value: new THREE.Vector3(43, -1, -191.2) };
   mat.uniforms.uShipDir = { value: new THREE.Vector2(-0.55, 0.83) };
@@ -58,6 +61,8 @@ uniform int uTrailCount;
 uniform vec4 uBounds;
 varying vec2 vSlope;
 varying float vHeight;
+uniform vec3 uHorizon;
+uniform float uSunset;
 uniform vec2 uReef;
 uniform vec3 uShipPos;
 uniform vec2 uShipDir;
@@ -150,7 +155,9 @@ uniform float uShipActive;`
     waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .74
       + cap, 0., .85));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
-    waterBody += vec3(1.,.84,.55) * glitter * .65;
+    waterBody *= mix(vec3(1.),vec3(.95,.68,.78),uSunset);
+    waterBody += mix(vec3(1.,.84,.55),vec3(1.,.51,.13),uSunset)
+      * (glitter*.65 + uSunset*step(.31,glitter+fleck*.32)*.68);
 
 
     // Preserve bright reflected artwork (ANVESH title & sunny sails) clearly above sky background
@@ -170,7 +177,7 @@ uniform float uShipActive;`
       albedo = mix(albedo,vec3(.14,.91,.89),pearl*(.48+.16*sin(25.*r-time)));
       albedo += vec3(.38,1.,.95)*rim;
     }
-    albedo = mix(albedo, vec3(.42,.76,.94), smoothstep(240.,980.,distance));`;
+    albedo = mix(albedo, uHorizon, smoothstep(240.,980.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
   mat.needsUpdate = true;
@@ -237,7 +244,7 @@ export function OceanSystem({
       textureWidth: waterResolution,
       textureHeight: waterResolution,
       waterNormals,
-      sunDirection: SUN_DIR,
+      sunDirection: daylight.direction.value,
       sunColor: 0xfff3dc,
       waterColor: 0x1763a2,
       distortionScale: 2.3,
