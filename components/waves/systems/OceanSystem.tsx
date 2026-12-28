@@ -107,6 +107,8 @@ uniform float uShipActive;`
     float distance = length(worldToEye);
 
     vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
+    // Break up distant mirror silhouettes without blurring the menu lettering.
+    distortion += smoothstep(175.,450.,distance) * (noise.xy*.026 + vSlope*.058);
     vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );
 
     float theta = clamp(dot(eyeDirection, surfaceNormal), 0.0, 1.0);
@@ -137,10 +139,14 @@ uniform float uShipActive;`
     float breaker = 0.;
     if(shallow>0.) {
       vec2 bed = coast + 1.7*surfaceNormal.xz + .4*swell;
-      float shelf = smoothstep(-.4,.55,sin(bed.y*.61)+cos(bed.x*.39)+fleck);
-      float net = abs(sin(dot(bed,vec2(.85,.48))+time)+cos(bed.y*1.22-time*.62));
-      vec3 sand = mix(vec3(.008,.34,.37),vec3(.09,.69,.60),shelf);
-      sand += vec3(.21,.32,.22)*(1.-smoothstep(.02,.14,net));
+      // Warp the wave fronts in different directions to avoid a tiled interference grid.
+      bed += 2.1*sin(bed.yx*.37 + sin(bed*.53 + time*.41)) + noise.xy*1.8;
+      float shelf = smoothstep(-1.2,1.1, sin(bed.y*.38)+cos(bed.x*.19+bed.y*.15)+fleck);
+      vec2 ripples=bed*.61+sin(bed.yx*.93+time);
+      float lace = abs(sin(ripples.x+time*.5)+cos(ripples.y-time*.42)
+                       +.68*sin(dot(ripples,vec2(.6,-1.1))));
+      vec3 sand = mix(vec3(.009,.35,.40),vec3(.05,.61,.58),shelf);
+      sand += vec3(.12,.25,.17)*(1.-smoothstep(.015,.23,lace)) * (.28+.72*shelf);
       bodyColor = mix(bodyColor,sand,shallow*.84);
       float tide = shore + vHeight*1.45 + fleck*3.8 + .72*sin(time*2.7+coast.x*.65);
       breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.5+.5*shelf)
@@ -183,19 +189,21 @@ uniform float uShipActive;`
 
     // Preserve bright reflected artwork (ANVESH title & sunny sails) clearly above sky background
     float reflLuma = dot(reflectionSample, vec3(0.299, 0.587, 0.114));
-    float brightFeature = smoothstep(0.48, 0.86, reflLuma);
+    // Fine strokes lose luminance when downsampled into smaller mirror targets.
+    float brightFeature = smoothstep(.26, .73, reflLuma);
     float artwork = harbor * brightFeature;
     float finalReflectance = mix(skyReflectance * (1.-.58*shallow), .94, artwork);
+    finalReflectance *= 1.-.76*smoothstep(180.,475.,distance)*(1.-artwork);
     finalReflectance *= 1.-.72*max(wakeFoam,breaker)*(1.-artwork);
 
-    vec3 reflectedColor = reflectionSample + specularLight * mix(0.22, 0.08, brightFeature);
+    vec3 reflectedColor = reflectionSample * (1. + .24*artwork) + specularLight * mix(0.22, 0.08, brightFeature);
     vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
     // A narrow, broken path follows the light in world space across the swells.
     vec2 toSun = normalize(sunDirection.xz);
     float line = dot(-eyeDirection.xz,toSun);
     float path = smoothstep(.968,1.,line + .025*fleck);
     float sparks = smoothstep(.10,.26,fleck + noise.x*.36 + vSlope.y);
-    albedo += vec3(1.,.62,.21)*path*uSunset*(.14+1.35*sparks);
+    albedo += vec3(1.,.62,.21)*path*uSunset*(.12+1.6*sparks);
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<62.) {
       vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);
@@ -270,7 +278,8 @@ export function OceanSystem({
     if (!host) return;
 
     const water = new Water(geometry, {
-      textureWidth: waterResolution,
+      // Reserve enough horizontal samples to separate the six cloud letters.
+      textureWidth: Math.max(256, waterResolution),
       textureHeight: waterResolution,
       waterNormals,
       sunDirection: daylight.direction.value,

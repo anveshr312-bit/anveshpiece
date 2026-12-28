@@ -26,6 +26,7 @@ function cloudBank() {
       for (let j = -4; j <= 4; j++) {
         const radius = size * (.36+random()*.48) * (1-Math.abs(j)*.14);
         const y = base - radius*(.46+random()*.28);
+        const width = (1.28+random()*.35)*radius;
         for (const wrap of [-canvas.width,0,canvas.width]) {
           const cx = x + j*size*.44 + wrap;
           if (cx < -2*radius || cx>canvas.width+2*radius) continue;
@@ -36,7 +37,7 @@ function cloudBank() {
           gradient.addColorStop(1,"#474747");
           ctx.fillStyle = gradient;
           ctx.beginPath();
-          ctx.ellipse(cx,y,1.52*radius,radius,0,0,2*Math.PI);
+          ctx.ellipse(cx,y,width,radius,0,0,2*Math.PI);
           ctx.fill();
         }
       }
@@ -86,7 +87,8 @@ const SKY_FRAG = `
       float cover = bank.a * smoothstep(.002,.023,view.y) * (1.-smoothstep(.19,.25,view.y));
       vec3 shade = mix(vec3(.34,.57,.79),vec3(.39,.20,.27),uSunset);
       vec3 trim = mix(vec3(1.28,1.33,1.24),vec3(1.68,.94,.48),uSunset);
-      vec3 cloud = mix(shade,trim,bank.r) + exp(-5.*d)*vec3(.76,.32,.09);
+      float edge = max(0.,bank.a-texture2D(uBank,uv+vec2(.00045,.022)).a);
+      vec3 cloud = mix(shade,trim,bank.r) + trim*.40*edge + exp(-5.*d)*vec3(.76,.32,.09);
       col = mix(col,cloud,cover*.84);
     }
     float sun = 1.-smoothstep(.021,.024,d);

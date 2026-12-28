@@ -11,7 +11,7 @@ type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [homePort, ...ports];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
-type Shape = "block" | "cone" | "drum" | "round" | "hill" | "terrain" | "surf" | "neon";
+type Shape = "stream" | "block" | "cone" | "drum" | "round" | "hill" | "terrain" | "surf" | "neon";
 type Part = { matrix: THREE.Matrix4; color: THREE.Color };
 
 // One draw call per primitive family, including trees and buildings.
@@ -30,10 +30,35 @@ class Village {
 
     this.put("terrain","#ffffff",0,0,0,r,1,r);
   }
+  // Clustered, asymmetric outcrops break the circular shoreline silhouette.
+  outcrop(x:number,z:number,height:number) {
+    const rock = ["#966e55","#ae8a68","#665963"];
+    const count = this.detailed ? 7 : 3;
+    for(let i=0;i<count;i++) {
+      const a=i*2.4, r=i===0?0:3+i*.46;
+      const px=x+r*Math.sin(a), pz=z+r*Math.cos(a);
+      const h=height*(i===0?1:.24+.32*Math.cos(a)**2);
+      this.put("round",rock[i%3],px,.6,pz,4.6,h,4.3,a,.13*Math.sin(a));
+      if(h>3.5) this.put("round","#6aab49",px,h*.77,pz,3.4,h*.32,3.3,a);
+    }
+  }
+  palm(x:number,z:number,size:number) {
+    const lean=.19*Math.sin(x);
+    this.put("drum","#995632",x,2+size*3,z,.35*size,size*7,.35*size,0,lean);
+    const crown=x-Math.sin(lean)*size*3.5;
+    for(let i=0;i<8;i++) {
+      const a=i*Math.PI/4, r=size*1.8, h=2+size*(6.45+(i%2)*.56);
+      this.put("round",i%2?"#a2cb34":"#31864c",crown+r*Math.cos(a),h,z-r*Math.sin(a),
+        size*2.55,size*.39,size*.78,a,i%2?.19:-.26);
+    }
+  }
   house(x:number, y:number, z:number, s:number, roof:string) {
-    this.put("block",cream,x,y+1.65*s,z,4*s,3.3*s,3.6*s);
+    const stucco = ["#fff0c7","#f9bc7b","#f4d8bd","#fef6e5"][Math.abs(Math.round(3*x+z))%4];
+    this.put("block",stucco,x,y+1.65*s,z,4*s,3.3*s,3.6*s);
     this.put("cone",roof,x,y+4.3*s,z,3.65*s,2.5*s,3.5*s,Math.PI/4);
     if (!this.detailed) return;
+    this.put("block","#803d29",x,y+3.16*s,z,4.7*s,.32*s,4.2*s);
+    this.put("block","#bc8157",x,y+.24*s,z,4.1*s,.45*s,3.78*s);
     this.put("block",wood,x,y+s,z+1.82*s,s,2*s,.2);
     for (const side of [-1,1]) this.put("block","#255171",x+side*1.26*s,y+1.9*s,z+1.83*s,.76*s,s,.2);
     this.put("block",wood,x+s,y+4.2*s,z-.6*s,.6*s,2.2*s,.65*s);
@@ -47,6 +72,18 @@ class Village {
 
 function foosha(v:Village) {
   v.beach(22);
+  v.outcrop(16,-11,11);
+  v.outcrop(-19,1,5);
+  if(v.detailed){
+    v.palm(-11,13,1.04);
+    v.palm(13,11,1.22);
+    v.palm(16,8,.9);
+    // Rope posts and mooring barrels at the pier.
+    for(const z of [22,32,48]){
+      v.put("drum",wood,5,3,z,.74,1.5,.74);
+      v.put("drum","#594141",5,3.25,z,.77,.18,.77);
+    }
+  }
   v.put("hill","#408e47",3,1,-9,16,15,11);
   v.put("hill","#7eba40",-9,1,-5,10,7,10);
   for(let i=0;i<(v.detailed?34:12);i++){
@@ -82,8 +119,15 @@ function waterSeven(v:Village) {
       if(k%(n/4)!==0) v.house((r-3)*Math.sin(a),y+3,(r-3)*Math.cos(a),1.12,roofs[k%4]);
     }
     for(const side of [-1,1]){
-      v.put("block","#48cbef",0,y,side*r,4,7,1);
-      v.put("block","#48cbef",side*r,y,0,1,7,4);
+      v.put("stream","#48cbef",0,y,side*r,4,7,1);
+      v.put("round","#ceffff",0,y-3,side*(r+.2),3,1,1.2);
+      // Short arcades give each terrace a readable base.
+      if(v.detailed) for(let j=1;j<12;j++){
+        const a=j*Math.PI/12;
+        if(j!==6) v.put("block","#42789a",side*r*Math.cos(a),y+.22,r*Math.sin(a),
+          1.52,2.25,.38,side*(Math.PI/2-a));
+      }
+      v.put("stream","#48cbef",side*r,y,0,1,7,4);
     }
   }
   // The central fountain spills over a raised stone cup.
@@ -91,9 +135,13 @@ function waterSeven(v:Village) {
   v.put("drum",cream,0,28,0,8,2,8);
   for(let i=0;i<8;i++){
     const a=i*Math.PI/4;
-    for(let j=0;j<9;j++){
-      const r=j*1.5;
-      v.put("round","#72eaff",r*Math.sin(a),29+9*Math.sin(j*.5),r*Math.cos(a),1.2,2.7,1.2);
+    const segments=v.detailed?18:8;
+    for(let j=0;j<segments;j++){
+      const t=(j+.5)/segments;
+      const r=13*t, h=29+30*t-38*t*t;
+      const rise=30-76*t;
+      v.put("stream","#69e4fc",r*Math.sin(a),h,r*Math.cos(a),
+        Math.hypot(13,rise)/segments+.28,1.08,1.08,a-Math.PI/2,Math.atan2(rise,13));
     }
   }
   for(const side of [-1,1]){
@@ -135,7 +183,15 @@ function marineford(v:Village) {
     v.put("cone","#19385d",0,y+7,-13,w*.89,9,19,Math.PI/4);
     for(const sign of [-1,1]) v.put("block","#234467",sign*w*.52,y+4,-5,8,1.6,12,0,sign*.38);
   }
+  v.put("block","#8e99a3",0,2,4,16,6,11);
+  v.put("block",cream,0,5,4,17,.8,12);
+  for(let i=0;i<5;i++) v.put("block","#556477",0,4-i,10+i,8,1,1.1);
   scaffold(v,4,5);
+  if(v.detailed) for(const s of [-1,1]){
+    for(let i=0;i<5;i++) v.put("block","#354760",s*18,6,10+i*2,1,3,1);
+    v.put("drum",wood,s*18,21,-10,.27,17,.27);
+    v.put("block","#bc3940",s*18+3,27,-10,6,3,.44,0,.13);
+  }
 }
 
 function egghead(v:Village) {
@@ -160,6 +216,16 @@ function egghead(v:Village) {
 
 function loguetown(v:Village) {
   v.beach(32);
+  v.outcrop(26,-12,16);
+  v.outcrop(-27,-14,11);
+  if(v.detailed) for(const s of [-1,1]){
+    v.palm(s*21,15,1.5);
+    v.palm(s*23,10,1.02);
+    for(let i=0;i<5;i++){
+      v.put("block",i%2?cream:tile,s*18,6,16+i*.9,6,.4,.9,0,.09);
+    }
+    for(const x of [15.3,20.7])v.put("block",wood,s*x,4,18,.3,4,.3);
+  }
   v.put("block","#d7af84",0,2.4,0,40,.4,39);
   for(let i=-3;i<=3;i++){
     v.house(6*i,2.5,-15,1.3,roofs[i+3&3]);
@@ -266,9 +332,11 @@ function shoreline(radius:number) {
   return geo;
 }
 
-function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
+function Batch({shape,parts,still,detailed}:{shape:Shape;parts:Part[];still:boolean;detailed:boolean}) {
   const terrain=useMemo(()=>shape==="terrain"?shoreline(parts[0].matrix.elements[0]):null,[shape,parts]);
   const ref=useRef<THREE.InstancedMesh>(null);
+  const flow=useRef({value:0});
+  useFrame((_,dt)=>{if(shape==="stream"&&!still)flow.current.value+=Math.min(dt,.1)});
   useLayoutEffect(()=>{
     const mesh=ref.current!;
     parts.forEach(({matrix,color},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color)});
@@ -278,11 +346,20 @@ function Batch({shape,parts}:{shape:Shape;parts:Part[]}) {
     return ()=>terrain?.dispose();
   },[parts,terrain]);
   return <instancedMesh ref={ref} args={[undefined,undefined,parts.length]}>
-    {terrain?<primitive object={terrain} attach="geometry"/>:shape==="block"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
-      shape==="drum"||shape==="neon"?<cylinderGeometry args={[1,1,1,20]}/>:
+    {terrain?<primitive object={terrain} attach="geometry"/>:shape==="block"||shape==="stream"?<boxGeometry/>:shape==="cone"?<coneGeometry args={[1,1,4]}/>:
+      shape==="drum"||shape==="neon"?<cylinderGeometry args={[1,1,1,detailed?18:10]}/>:
       shape==="surf"?<ringGeometry args={[.89,1,40]} />:
-      <icosahedronGeometry args={[1,shape==="hill"?2:0]}/>}
-    <meshStandardMaterial vertexColors={!!terrain} emissive={shape==="neon"?"#53dffa":"#000000"} flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>
+      <icosahedronGeometry args={[1,shape==="hill"?(detailed?2:1):0]}/>}
+    {shape==="stream" ? <meshBasicMaterial onBeforeCompile={shader=>{
+      shader.uniforms.uFlow=flow.current;
+      shader.vertexShader="varying vec3 vStream;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\n vStream=(instanceMatrix * vec4(position,1.)).xyz;");
+      shader.fragmentShader="uniform float uFlow; varying vec3 vStream;\n"+shader.fragmentShader.replace(
+        "#include <color_fragment>", `#include <color_fragment>
+          float lane=sin(5.*vStream.x+3.*vStream.z+.3*vStream.y);
+          float ripple=lane*.58+.42*sin(.83*vStream.y+uFlow*5.+lane);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,1.,1.),smoothstep(.42,.93,ripple)*.68);`);
+    }}/> : <meshStandardMaterial vertexColors={!!terrain} emissive={shape==="neon"?"#53dffa":"#000000"} flatShading roughness={.92} side={shape==="surf"?THREE.DoubleSide:THREE.FrontSide}/>}
   </instancedMesh>;
 }
 
@@ -323,7 +400,9 @@ function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
     return Array.from(v.batches);
   },[spot,close]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
-    {batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts}/>)}
+    {batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts} still={still} detailed={close}/>)}
+    {close && (spot.id==="water-7" || spot.id==="loguetown") &&
+      <group position={[12,9,11]}><Gulls count={3} still={still}/></group>}
     {spot.id==="lost-navigation" && <Gulls count={1} still/>}
     {spot.id==="home" && <>
       <Windmill x={-12} still={still}/><Windmill x={12} still={still}/>
