@@ -4,7 +4,7 @@ import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { swellGLSL, oceanGrid } from "./Swell";
-import { ports } from "./WorldTrajectory";
+import { ports, coasts } from "./WorldTrajectory";
 import { Water } from "three-stdlib";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
@@ -20,6 +20,7 @@ function patchMaritimeWaterShader(water: Water) {
   mat.uniforms.sunDirection = daylight.direction;
   mat.uniforms.uSunset = daylight.sunset;
   mat.uniforms.uHorizon = daylight.horizon;
+  mat.uniforms.uCoast = { value: new THREE.Vector3(0,0,-1) };
   mat.uniforms.uReef = { value:new THREE.Vector2(reef.x,reef.z) };
   mat.uniforms.uShipPos = { value: new THREE.Vector3(43, -1, -191.2) };
   mat.uniforms.uShipDir = { value: new THREE.Vector2(-0.55, 0.83) };
@@ -64,6 +65,7 @@ varying float vHeight;
 uniform vec3 uHorizon;
 uniform float uSunset;
 uniform vec2 uReef;
+uniform vec3 uCoast;
 uniform vec3 uShipPos;
 uniform vec2 uShipDir;
 uniform float uShipActive;`
@@ -126,7 +128,24 @@ uniform float uShipActive;`
     float lip = vHeight + .75*fleck;
     float harbor = 1. - smoothstep(110.,190.,length(seaUV - vec2(0.,-216.)));
     bodyColor = mix(bodyColor,vec3(.008,.106,.25),harbor*.53);
-    float cap = (1.-.94*harbor) * (.32*step(1.06,lip) + .68*step(1.20,lip)) * detailFade;
+    float cap = (1.-.94*harbor) * smoothstep(1.04,1.21,lip)
+      * (.24+.65*smoothstep(-.04,.14,fleck+noise.y*.35)) * detailFade;
+    // Refracted light over shallow sand. Sample only within the local cove.
+    vec2 coast = seaUV-uCoast.xy;
+    float shore = length(coast)-uCoast.z;
+    float shallow = 1.-smoothstep(2.,40.,shore);
+    float breaker = 0.;
+    if(shallow>0.) {
+      vec2 bed = coast + 1.7*surfaceNormal.xz + .4*swell;
+      float shelf = smoothstep(-.4,.55,sin(bed.y*.61)+cos(bed.x*.39)+fleck);
+      float net = abs(sin(dot(bed,vec2(.85,.48))+time)+cos(bed.y*1.22-time*.62));
+      vec3 sand = mix(vec3(.008,.34,.37),vec3(.09,.69,.60),shelf);
+      sand += vec3(.21,.32,.22)*(1.-smoothstep(.02,.14,net));
+      bodyColor = mix(bodyColor,sand,shallow*.84);
+      float tide = shore + vHeight*1.45 + fleck*3.8 + .72*sin(time*2.7+coast.x*.65);
+      breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.5+.5*shelf)
+        + (1.-smoothstep(.08,.45,abs(tide-4.1))) * .43 * shelf;
+    }
     float wakeFoam = 0.;
     if (uTrailCount > 1 && all(greaterThanEqual(seaUV,uBounds.xy)) && all(lessThanEqual(seaUV,uBounds.zw))) {
       float nearest = 1e6;
@@ -145,15 +164,17 @@ uniform float uShipActive;`
         }
       }
       float width = 2.8 + age * 2.7;
-      float edge = sqrt(nearest)/width + fleck*.46;
-      float froth = step(.22,edge+noise.r*.6+fleck);
-      wakeFoam = (1.-smoothstep(.93,1.,edge)) * (1.-smoothstep(.1,4.,age))
-        * (.34 + .56*froth) * uShipActive;
+      float bubbles = fleck*.68 + noise.g*.49 + .12*sin(age*12.+time*3.);
+      float edge = sqrt(nearest)/width + bubbles;
+      float froth = smoothstep(.28,.82,edge)*(1.-smoothstep(.84,1.08,edge));
+      float churn = smoothstep(.0,.34,bubbles+.12*(1.-age*.25));
+      wakeFoam = (1.-smoothstep(.1,4.,age)) * uShipActive *
+        (.72*froth + (1.-smoothstep(.56,.97,edge))*(.11+.53*churn));
     }
     vec3 waterBody = bodyColor + diffuseLight * vec3(0.04, 0.10, 0.16);
     waterBody *= 1.0 - 0.68 * uShipActive * (1.0 - smoothstep(1.04, 1.52, hullEllip));
     waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .74
-      + cap, 0., .85));
+      + breaker + cap, 0., .92));
     float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
     waterBody *= mix(vec3(1.),vec3(.95,.68,.78),uSunset);
     waterBody += mix(vec3(1.,.84,.55),vec3(1.,.51,.13),uSunset)
@@ -163,10 +184,18 @@ uniform float uShipActive;`
     // Preserve bright reflected artwork (ANVESH title & sunny sails) clearly above sky background
     float reflLuma = dot(reflectionSample, vec3(0.299, 0.587, 0.114));
     float brightFeature = smoothstep(0.48, 0.86, reflLuma);
-    float finalReflectance = mix(skyReflectance, 0.94, brightFeature);
+    float artwork = harbor * brightFeature;
+    float finalReflectance = mix(skyReflectance * (1.-.58*shallow), .94, artwork);
+    finalReflectance *= 1.-.72*max(wakeFoam,breaker)*(1.-artwork);
 
     vec3 reflectedColor = reflectionSample + specularLight * mix(0.22, 0.08, brightFeature);
     vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
+    // A narrow, broken path follows the light in world space across the swells.
+    vec2 toSun = normalize(sunDirection.xz);
+    float line = dot(-eyeDirection.xz,toSun);
+    float path = smoothstep(.968,1.,line + .025*fleck);
+    float sparks = smoothstep(.10,.26,fleck + noise.x*.36 + vSlope.y);
+    albedo += vec3(1.,.62,.21)*path*uSunset*(.14+1.35*sparks);
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<62.) {
       vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);
@@ -305,6 +334,18 @@ export function OceanSystem({
     const dt = Math.min(delta, 0.1);
     const mat = water.material as THREE.ShaderMaterial;
 
+    // A single coast uniform keeps the fragment cost independent of port count.
+    // Each patch fades completely outside its cove, before another can take over.
+    let closest = Infinity;
+    for (const coast of coasts) {
+      const dx = coast.x - journeyManager.shipPosition.x;
+      const dz = coast.y - journeyManager.shipPosition.z;
+      const d2 = dx*dx + dz*dz;
+      if (d2 < closest) {
+        closest = d2;
+        mat.uniforms.uCoast.value.copy(coast);
+      }
+    }
     if (mat.uniforms.uShipPos?.value) {
       mat.uniforms.uShipPos.value.set(
         journeyManager.shipPosition.x,

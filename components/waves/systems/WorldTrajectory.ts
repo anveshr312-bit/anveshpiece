@@ -49,6 +49,15 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
     yaw:Math.atan2(-dir.x,-dir.z)}];
 });
 
+// Keep the shoreline shader and the village on the same stretch of coast.
+export const homePort = { id: "home", x: 51, z: -252, yaw: 0 };
+const shoalRadius: Record<string, number> = {
+  home:22, "water-7":32, marineford:35, egghead:31, loguetown:32,
+  "fishman-island":28, "lost-navigation":24,
+};
+export const coasts = [homePort, ...ports].filter(p=>shoalRadius[p.id])
+  .map(p=>new THREE.Vector3(p.x,p.z,shoalRadius[p.id]));
+
 // Reusable scratch vectors to prevent GC pressure in useFrame
 const _pos = new THREE.Vector3();
 const _tangent = new THREE.Vector3();

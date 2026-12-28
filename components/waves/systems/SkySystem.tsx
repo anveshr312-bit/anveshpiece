@@ -9,6 +9,44 @@ import { journeyManager } from "./JourneyManager";
 import { ports } from "./WorldTrajectory";
 import { daylight } from "./EnvironmentController";
 
+// Bake two bands of billows once. The red channel holds light and alpha holds
+// coverage, so a change of sun angle never requires rebuilding the panorama.
+function cloudBank() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 4096;
+  canvas.height = 160;
+  const ctx = canvas.getContext("2d")!;
+  let state = 704;
+  const random = () => ((state = Math.imul(1664525,state)+1013904223 >>> 0) / 4294967296);
+  for (let band = 0; band < 2; band++) {
+    for (let i = 0; i < 34; i++) {
+      const x = (i+random())*canvas.width/34;
+      const base = 154 - band*8 - random()*13;
+      const size = (band ? 14 : 8) + random()**2 * (band ? 53 : 22);
+      for (let j = -4; j <= 4; j++) {
+        const radius = size * (.36+random()*.48) * (1-Math.abs(j)*.14);
+        const y = base - radius*(.46+random()*.28);
+        for (const wrap of [-canvas.width,0,canvas.width]) {
+          const cx = x + j*size*.44 + wrap;
+          if (cx < -2*radius || cx>canvas.width+2*radius) continue;
+          const gradient = ctx.createLinearGradient(cx,y-radius,cx,base);
+          gradient.addColorStop(0,"#ffffff");
+          gradient.addColorStop(.15,"#dcdcdc");
+          gradient.addColorStop(.65,"#888888");
+          gradient.addColorStop(1,"#474747");
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.ellipse(cx,y,1.52*radius,radius,0,0,2*Math.PI);
+          ctx.fill();
+        }
+      }
+    }
+  }
+  const bank = new THREE.CanvasTexture(canvas);
+  bank.wrapS = THREE.RepeatWrapping;
+  return bank;
+}
+
 const SKY_VERT = `
   varying vec3 vDirection;
   varying vec2 vUv;
@@ -25,7 +63,8 @@ const SKY_FRAG = `
   varying vec2 vUv;
   varying vec3 vDirection;
   uniform vec3 uSun, uHorizon;
-  uniform float uSunset, uShafts;
+  uniform float uSunset, uShafts, uDrift;
+  uniform sampler2D uBank;
   uniform float uOpacity;
   void main() {
     vec3 horizon = uHorizon;
@@ -41,6 +80,15 @@ const SKY_FRAG = `
 
     vec3 view = normalize(vDirection);
     float d = length(view-uSun);
+    if(view.y>0. && view.y<.25){
+      vec2 uv = vec2(atan(view.z,view.x)/6.2831853+uDrift,view.y*4.);
+      vec4 bank = texture2D(uBank,uv);
+      float cover = bank.a * smoothstep(.002,.023,view.y) * (1.-smoothstep(.19,.25,view.y));
+      vec3 shade = mix(vec3(.34,.57,.79),vec3(.39,.20,.27),uSunset);
+      vec3 trim = mix(vec3(1.28,1.33,1.24),vec3(1.68,.94,.48),uSunset);
+      vec3 cloud = mix(shade,trim,bank.r) + exp(-5.*d)*vec3(.76,.32,.09);
+      col = mix(col,cloud,cover*.84);
+    }
     float sun = 1.-smoothstep(.021,.024,d);
     col += uSunset * vec3(1.,.6,.22)*(3.*sun + .68*exp(-12.*d));
 
@@ -60,15 +108,16 @@ const SKY_FRAG = `
   }
 `;
 
-function DaySky({ phaseInfoRef, rays }: { phaseInfoRef: MutableRefObject<PhaseInfo>; rays:boolean }) {
+function DaySky({ phaseInfoRef, rays, still }: { still:boolean; phaseInfoRef: MutableRefObject<PhaseInfo>; rays:boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(() => ({ uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset, uShafts: { value: 0 } }), []);
+  const uniforms = useMemo(() => ({ uBank: {value: cloudBank()}, uDrift:{value:0}, uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset, uShafts: { value: 0 } }), []);
   const { camera } = useThree();
 
   useEffect(() => {
     const mesh = meshRef.current;
     return () => {
+      uniforms.uBank.value.dispose();
       mesh?.geometry?.dispose();
       matRef.current?.dispose();
     };
@@ -80,6 +129,7 @@ function DaySky({ phaseInfoRef, rays }: { phaseInfoRef: MutableRefObject<PhaseIn
     const { phase, phaseProgress } = phaseInfoRef.current;
 
     const progress = THREE.MathUtils.euclideanModulo(journeyManager.sailingProgress,1);
+    if(!still) uniforms.uDrift.value += dt * .00065;
     const nearPort = rays && ports.some(p => Math.abs(p.mid-progress)<.056);
     uniforms.uShafts.value = rays ? THREE.MathUtils.damp(uniforms.uShafts.value,
       nearPort ? THREE.MathUtils.smoothstep(daylight.sunset.value,.82,1) : 0,4,dt) : 0;
@@ -185,16 +235,17 @@ function StarField({
 
 export function SkySystem({
   phaseInfoRef,
-  rays, starsCount = 2800,
+  still, rays, starsCount = 2800,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   rays:boolean;
+  still:boolean;
   starsCount?: number;
 }) {
   return (
     <>
       <StarField phaseInfoRef={phaseInfoRef} count={starsCount} />
-      <DaySky rays={rays} phaseInfoRef={phaseInfoRef} />
+      <DaySky still={still} rays={rays} phaseInfoRef={phaseInfoRef} />
     </>
   );
 }

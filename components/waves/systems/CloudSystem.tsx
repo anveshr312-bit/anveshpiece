@@ -106,9 +106,9 @@ export function CloudSystem({
     if (needDescent !== mountDescentClouds) {
       setMountDescentClouds(needDescent);
     }
-    const needOcean = isPhaseAtLeast(phase, WorldPhase.HIGH_ATMOSPHERE);
-    if (needOcean && !mountOceanClouds) {
-      setMountOceanClouds(true);
+    const needOcean = isPhaseAtLeast(phase, WorldPhase.HIGH_ATMOSPHERE) && isPhaseBefore(phase, WorldPhase.OCEAN);
+    if (needOcean !== mountOceanClouds) {
+      setMountOceanClouds(needOcean);
     }
 
     let targetNear = FOG_NEAR_DISABLED;

@@ -2,14 +2,13 @@
 
 import React, { MutableRefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { ports } from "./WorldTrajectory";
+import { ports, homePort } from "./WorldTrajectory";
 import { useFrame } from "@react-three/fiber";
 import type { QualityBudget } from "./GraphicsQuality";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
-const spots: Spot[] = [{ id: "home", x: 51, z: -252, yaw: 0 },
-  ...ports];
+const spots: Spot[] = [homePort, ...ports];
 const cream = "#fff1cc", wood = "#985335", tile = "#dc4735", gold = "#ffbd42";
 const roofs = [tile, "#319591", gold, "#295990"];
 type Shape = "block" | "cone" | "drum" | "round" | "hill" | "terrain" | "surf" | "neon";
@@ -28,7 +27,7 @@ class Village {
     this.batches.get(shape)!.push({matrix,color:new THREE.Color(color)});
   }
   beach(r: number) {
-    this.put("surf","#d6ffff",0,.5,0,r+2,r+2,1);
+
     this.put("terrain","#ffffff",0,0,0,r,1,r);
   }
   house(x:number, y:number, z:number, s:number, roof:string) {
@@ -211,11 +210,11 @@ function coral(v:Village) {
     }
     v.put("round",cream,x,h,z,1.3,1.5,1.3);
   }
-  v.put("surf","#97fff6",0,.5,0,31,31,1);
+
 }
 
 function wreck(v:Village) {
-  v.put("surf","#deffff",0,.9,0,27,27,1);
+
   for(let i=0;i<15;i++){
     const a=i*2.4, h=6+5*Math.sin(i);
     v.put("round","#566479",21*Math.sin(a),1,18*Math.cos(a),5,h,5,a,.22);
