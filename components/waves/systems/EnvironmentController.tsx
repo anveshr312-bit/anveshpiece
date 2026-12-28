@@ -5,6 +5,20 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
+import { journeyManager, JourneyPhase } from "./JourneyManager";
+
+// All three passes share one sun and the same linear-space horizon colour.
+export const daylight = {
+  sunset: { value: 0 },
+  direction: { value: new THREE.Vector3(48,76,40).normalize() },
+  horizon: { value: new THREE.Color(.42,.76,.94) },
+};
+const afternoon = daylight.direction.value.clone();
+const evening = new THREE.Vector3(-1,.048,.06).normalize();
+const blue = daylight.horizon.value.clone();
+const amber = new THREE.Color(1.1,.48,.20);
+const warmKey = new THREE.Color("#ffaf64");
+
 interface LightingPreset {
   ambientIntensity: number;
   ambientColor: THREE.Color;
@@ -40,14 +54,14 @@ const CLOUD_RIG: LightingPreset = {
 
 // Motivated afternoon sunlight + sky/deep-sea bounce for clear ship form & clean white sails
 const OCEAN_RIG: LightingPreset = {
-  ambientIntensity: 0.38,
+  ambientIntensity: 1.02,
   ambientColor: new THREE.Color("#cfe6ff"),
   dirIntensity: 2.25,
   dirColor: new THREE.Color("#fff4df"),
   dirPosition: new THREE.Vector3(48, 76, 40),
-  hemiIntensity: 0.95,
-  hemiSkyColor: new THREE.Color("#9ed4ff"),
-  hemiGroundColor: new THREE.Color("#144a7c"),
+  hemiIntensity: 1.85,
+  hemiSkyColor: new THREE.Color("#d0e8ff"),
+  hemiGroundColor: new THREE.Color("#9ac7dd"),
 };
 
 function createMutablePreset(src: LightingPreset): LightingPreset {
@@ -116,6 +130,16 @@ export function EnvironmentController({
       target = OCEAN_RIG;
     }
 
+    const sailing = journeyManager.phase===JourneyPhase.EXPLORING ||
+      journeyManager.phase===JourneyPhase.DESTINATION_ENCOUNTER;
+    const progress = THREE.MathUtils.euclideanModulo(journeyManager.sailingProgress,1);
+    const sunset = sailing ? THREE.MathUtils.smoothstep(Math.min(progress,1-progress),.055,.18)
+      * (1-.72*THREE.MathUtils.smoothstep(progress,.36,.52)
+        +.54*THREE.MathUtils.smoothstep(progress,.65,.8)) : 0;
+    const amount = daylight.sunset.value = THREE.MathUtils.damp(daylight.sunset.value,sunset,3,dt);
+    daylight.direction.value.copy(afternoon).lerp(evening,amount).normalize();
+    daylight.horizon.value.copy(blue).lerp(amber,amount);
+
     const c = currentPreset.current;
     const lambda = 4.0;
     const alpha = 1 - Math.exp(-lambda * dt);
@@ -135,8 +159,9 @@ export function EnvironmentController({
     }
     if (dirRef.current) {
       dirRef.current.intensity = c.dirIntensity;
-      dirRef.current.color.copy(c.dirColor);
-      dirRef.current.position.copy(c.dirPosition);
+      dirRef.current.color.copy(c.dirColor).lerp(warmKey,amount);
+      if(target===OCEAN_RIG) dirRef.current.position.copy(daylight.direction.value).multiplyScalar(100);
+      else dirRef.current.position.copy(c.dirPosition);
     }
     if (hemiRef.current) {
       hemiRef.current.intensity = c.hemiIntensity;

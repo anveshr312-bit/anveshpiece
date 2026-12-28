@@ -1,5 +1,6 @@
 "use client";
 
+import { DESTINATIONS } from "@/lib/journey/destinations";
 import * as THREE from "three";
 
 // ─── CLOSED-WORLD TRAJECTORY DEFINITION ─────────────────────────────────────
@@ -36,6 +37,35 @@ export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
   "catmullrom",
   0.5 // Centripetal parameterization for smooth curvature with no loops
 );
+
+// Units are shared by the route, camera, foam and LOD. The last 50 m of
+// open water are measured from the outside of the shelf, not its centre.
+export const geography:Record<string,{scale:number;radius:number;height:number}>={
+  home: {scale:3.4,radius:102,height:82},
+  "water-7": {scale:3.2,radius:106,height:95},
+  marineford: {scale:2.85,radius:105,height:127},
+  egghead: {scale:3.25,radius:101,height:124},
+  loguetown: {scale:3.15,radius:106,height:75},
+  skypiea: {scale:1.68,radius:102,height:129},
+  "fishman-island": {scale:3.4,radius:108,height:92},
+  "lost-navigation": {scale:1.45,radius:37,height:36},
+};
+
+// Landmark coordinates share the trajectory's arc-length parameter.
+export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
+  if (!progressRange) return [];
+  const [start,end]=progressRange, mid=(start+end)/2;
+  const p=worldTrajectorySpline.getPointAt(mid);
+  const dir=worldTrajectorySpline.getTangentAt(mid);
+  const side=id==="fishman-island" || id==="lost-navigation" ? 1 : -1;
+  const reach=geography[id].radius+52;
+  return [{id,start,mid,end,side,x:p.x-dir.z*side*reach,z:p.z+dir.x*side*reach,
+    yaw:Math.atan2(-dir.x,-dir.z)-side*.55}];
+});
+
+export const homePort={id:"home",x:-50,z:-341,yaw:0};
+export const coasts=[homePort,...ports].filter(p=>p.id!=="skypiea")
+  .map(p=>new THREE.Vector3(p.x,p.z,geography[p.id].radius));
 
 // Reusable scratch vectors to prevent GC pressure in useFrame
 const _pos = new THREE.Vector3();
@@ -120,67 +150,71 @@ export interface CameraWorldTransform {
 export function getCameraWorldTransform(
   shipPosition: THREE.Vector3,
   t: number,
-  shipTangent?: THREE.Vector3
+  shipTangent?: THREE.Vector3,
+  aspect=16/9
 ): CameraWorldTransform {
   const normT = ((t % 1.0) + 1.0) % 1.0;
   const distFromHero = Math.min(normT, 1.0 - normT);
 
   // Smooth blend weight for Hero harbor framing (1.0 at Hero, 0.0 out in open sea)
-  const heroWeight = Math.max(0, 1.0 - distFromHero * 7.5);
+  const heroWeight = Math.max(0, 1.0 - distFromHero * 16.5);
   const wHero = heroWeight * heroWeight * (3 - 2 * heroWeight); // smoothstep
 
-  // Gaze target (lookAt):
-  // At Hero, looks 43 units left of ship to frame title reflection on water.
-  // During voyage, centers on the ship and sweeps dynamically across the viewport,
-  // allowing the ship to naturally traverse substantial screen space!
-  const lookAtLateral = THREE.MathUtils.lerp(
-    HERO_LOOKAT_OFFSET.x, // -43 at Hero
-    Math.sin(normT * Math.PI * 2) * 32.0, // sweeps smoothly across voyage
-    1.0 - wHero
-  );
-
-  const lookAtForward = THREE.MathUtils.lerp(
-    HERO_LOOKAT_OFFSET.z, // 41.2 at Hero
-    shipTangent ? shipTangent.z * 40.0 : 0,
-    1.0 - wHero
-  );
-
-  // Subtle elevation dip during the misty midpoint
+  // Blend angles, not opposite offsets: the camera must never pass through the ship.
+  const yaw = shipTangent ? Math.atan2(-shipTangent.x, -shipTangent.z) : 0;
+  const port = ports.find(p=>Math.abs(normT-p.mid)<.04);
+  const approach = port ? 1 - THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),0,.04) : 0;
+  const orbit = yaw * (1 - wHero);
+  const size=port?geography[port.id]:null;
+  const large=size && size.radius>80;
+  // Distance is based on the horizontal field of view. Move back on
+  // narrow displays, without stretching the scene or its reflection.
+  const narrow=1-THREE.MathUtils.smoothstep(aspect,.46,.82);
+  const distance=large ? size.radius*(port?.id==="water-7"?3.59:3.24)+145*narrow : 191+96*narrow;
+  const chase=130-Math.cos(normT*Math.PI*2)*12;
+  const radius = THREE.MathUtils.lerp(THREE.MathUtils.lerp(chase,distance,approach),
+    Math.hypot(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z), wHero);
+  const bearing = orbit + Math.atan2(HERO_CAM_OFFSET.x, HERO_CAM_OFFSET.z) * wHero;
   const dip = Math.sin(normT * Math.PI) * 18;
 
-  // Camera chase offset:
-  // At Hero: (-43, 101, 101.2) -> produces exact (0, 100, -90)
-  // During voyage: Camera elevation and distance modulate so the ship visibly grows in foreground
-  // and recedes toward the horizon as it navigates deep water!
-  const camChaseX = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.x, // -43 at Hero
-    -Math.sin(normT * Math.PI * 2) * 24.0,
-    1.0 - wHero
-  );
-
-  const camChaseY = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.y, // 101 at Hero
-    110 - dip,
-    1.0 - wHero
-  );
-
-  const camChaseZ = THREE.MathUtils.lerp(
-    HERO_CAM_OFFSET.z, // 101.2 at Hero
-    115 - Math.cos(normT * Math.PI * 2) * 28.0,
-    1.0 - wHero
-  );
-
   _camPos.set(
-    shipPosition.x + camChaseX,
-    shipPosition.y + camChaseY,
-    shipPosition.z + camChaseZ
+    shipPosition.x + radius * Math.sin(bearing),
+    shipPosition.y + THREE.MathUtils.lerp(30 - dip * .2, HERO_CAM_OFFSET.y, wHero),
+    shipPosition.z + radius * Math.cos(bearing)
+  );
+  _lookAt.set(
+    shipPosition.x + (HERO_LOOKAT_OFFSET.x * Math.cos(orbit) + HERO_LOOKAT_OFFSET.z * Math.sin(orbit)) * wHero,
+    shipPosition.y + THREE.MathUtils.lerp(10, HERO_LOOKAT_OFFSET.y, wHero * wHero),
+    shipPosition.z + (HERO_LOOKAT_OFFSET.z * Math.cos(orbit) - HERO_LOOKAT_OFFSET.x * Math.sin(orbit)) * wHero
   );
 
-  _lookAt.set(
-    shipPosition.x + lookAtLateral,
-    shipPosition.y + HERO_LOOKAT_OFFSET.y - dip * 0.4,
-    shipPosition.z + lookAtForward
-  );
+  if(port && size){
+    const side=approach*port.side;
+    const lateral=side*(large?62:12);
+    _camPos.x-=Math.cos(orbit)*lateral;
+    _camPos.z+=Math.sin(orbit)*lateral;
+    _camPos.y+=approach*(large?46:11);
+    _lookAt.y+=approach*(size.height*.42-10);
+    // Track the outer rampart during the approach. A fixed offset misses
+    // the fortress as the spline bends, especially just after the midpoint.
+    let pan=side*(large?size.radius*1.19:48);
+    if(port.id==="water-7")pan+=12*side;
+    if(port.id==="marineford"){
+      const dx=port.x-_camPos.x,dz=port.z-_camPos.z;
+      const right=dx*Math.cos(orbit)-dz*Math.sin(orbit);
+      const ahead=-dx*Math.sin(orbit)-dz*Math.cos(orbit);
+      const extent=Math.asin(Math.min(.95,size.radius/Math.hypot(right,ahead)));
+      const edge=Math.atan2(right,ahead)+port.side*extent;
+      const halfWidth=Math.atan(THREE.MathUtils.clamp(aspect,.44,16/9)*
+        Math.tan(THREE.MathUtils.degToRad(aspect<1?31:12.5)));
+      const margin=halfWidth*.89;
+      const target=THREE.MathUtils.clamp(edge-port.side*margin,-.529,.529);
+      const tracking=1-THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),.002,.016);
+      pan=THREE.MathUtils.lerp(pan,-lateral+radius*Math.tan(target),tracking);
+    }
+    _lookAt.x += Math.cos(orbit)*pan;
+    _lookAt.z -= Math.sin(orbit)*pan;
+  }
 
   return {
     position: _camPos,

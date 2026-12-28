@@ -8,9 +8,6 @@ import { journeyManager } from "./JourneyManager";
 
 export const GLOBE_RADIUS = 8;
 
-const ATM_COLOR = new THREE.Color(0.18, 0.55, 1.0);
-const HALO_COLOR = new THREE.Color(0.05, 0.18, 0.6);
-
 const GLOBE_VERT = `
   varying vec2 vUv;
   varying vec3 vNormal;
@@ -23,33 +20,49 @@ const GLOBE_VERT = `
 
 const GLOBE_FRAG = `
   uniform sampler2D uMap;
+  uniform float uOrbit;
+  float hash(vec2 p) { return fract(sin(dot(p,vec2(41.3,289.1)))*43758.54); }
+  float mist(vec2 p) {
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+               mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+  }
   uniform float uOpacity;
   varying vec2 vUv;
   varying vec3 vNormal;
 
   void main() {
-    vec3 col = texture2D(uMap, vUv).rgb * 1.18;
-    float rim = pow(1.0 - max(0.0, dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.4);
-    col = mix(col, vec3(0.22, 0.58, 1.0), rim * 0.52);
-    float spec = pow(max(0.0, dot(vNormal, normalize(vec3(0.6, 0.5, 0.8)))), 28.0);
-    col += spec * 0.25;
+    vec3 n = normalize(vNormal);
+    vec3 sun = normalize(vec3(-0.82, 0.42, 0.36 + .09*sin(uOrbit)));
+    float light = smoothstep(-0.18, 0.68, dot(n, sun));
+    float rim = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.1);
+    vec3 col = texture2D(uMap, vUv, smoothstep(.0008,.003,length(fwidth(vUv))) * .95).rgb * mix(0.24, 1.58, light);
+    col += vec3(0.095, 0.34, 0.73) * rim * (0.3 + light);
+    vec2 p = vec2(n.x+uOrbit*.023,n.y)*vec2(9.,17.);
+    float cloud = mist(p+mist(p*.8))*.68 + mist(p*3.5)*.32;
+    col = mix(col,vec3(.97,.96,1.),smoothstep(.54,.86,cloud)*.105*light*(1.-smoothstep(.16,.54,max(col.r,col.g))));
+    float mu = max(dot(n,sun),0.);
+    col += rim*(vec3(.12,.36,.85)*(1.+mu*mu)+vec3(1.,.67,.33)*pow(mu,8.));
     gl_FragColor = vec4(col, uOpacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
 export function GlobeSystem({
   phaseInfoRef,
+  reducedMotion,
   segments = [64, 32],
   anisotropy = 4,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
+  reducedMotion: boolean;
   segments?: [number, number];
   anisotropy?: number;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const atmRef = useRef<THREE.Mesh>(null);
-  const haloRef = useRef<THREE.Mesh>(null);
   const worldMapRef = useRef<THREE.Texture | null>(null);
 
   const fallbackTex = useMemo(() => {
@@ -61,6 +74,7 @@ export function GlobeSystem({
 
   const uniforms = useMemo(
     () => ({
+      uOrbit: { value: 0 },
       uMap: { value: fallbackTex as THREE.Texture },
       uOpacity: { value: 1.0 },
     }),
@@ -124,6 +138,7 @@ export function GlobeSystem({
 
     if (!isVisible) return;
 
+    if (!reducedMotion) uniforms.uOrbit.value += dt;
     if (matRef.current) {
       matRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
         matRef.current.uniforms.uOpacity.value,
@@ -133,15 +148,6 @@ export function GlobeSystem({
       );
     }
 
-    if (atmRef.current) {
-      const mat = atmRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = THREE.MathUtils.damp(mat.opacity, 0.4, 5.0, dt);
-    }
-
-    if (haloRef.current) {
-      const mat = haloRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = THREE.MathUtils.damp(mat.opacity, 0.08, 5.0, dt);
-    }
   });
 
   return (
@@ -154,28 +160,6 @@ export function GlobeSystem({
           fragmentShader={GLOBE_FRAG}
           uniforms={uniforms}
           transparent
-        />
-      </mesh>
-      <mesh ref={atmRef} scale={1.07}>
-        <sphereGeometry args={[GLOBE_RADIUS, 40, 32]} />
-        <meshBasicMaterial
-          color={ATM_COLOR}
-          transparent
-          opacity={0.4}
-          side={THREE.BackSide}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
-      </mesh>
-      <mesh ref={haloRef} scale={1.15}>
-        <sphereGeometry args={[GLOBE_RADIUS, 28, 24]} />
-        <meshBasicMaterial
-          color={HALO_COLOR}
-          transparent
-          opacity={0.08}
-          side={THREE.BackSide}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
         />
       </mesh>
     </group>

@@ -6,7 +6,7 @@ import { ShipStateProvider } from "@/components/3d/ShipStateManager";
 import { WorldPhase } from "@/components/waves/systems/WorldPhase";
 import { ThematicHUD } from "@/components/ui/ThematicHUD";
 import { NauticalScrollBar } from "@/components/ui/NauticalScrollBar";
-import { MainMenu } from "@/components/menu/MainMenu";
+
 import { PrologueTransition } from "@/components/journey/PrologueTransition";
 import {
   useJourneyPhase,
@@ -17,7 +17,7 @@ import {
   journeyManager,
 } from "@/components/waves/systems/JourneyManager";
 import {
-  findDestinationNearProgress,
+  DESTINATIONS, findDestinationNearProgress,
   resolveDestinationStatus,
   DestinationDefinition,
 } from "@/lib/journey/destinations";
@@ -26,6 +26,10 @@ import { audioManager } from "@/lib/audio/AudioManager";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { mobileViewportController } from "@/lib/viewport/orientationController";
 
+// The menu and its options panel aren't needed to draw the loading shell.
+const MainMenu = dynamic(() => import("@/components/menu/MainMenu").then(m => m.MainMenu), {
+  ssr: false,
+});
 const UnifiedWorld = dynamic(() => import("@/components/waves/UnifiedWorld"), {
   ssr: false,
 });
@@ -47,7 +51,50 @@ const DestinationChart = dynamic(
   { ssr: false }
 );
 
-const SCROLL_PIXELS_PER_CIRCUIT = 3200;
+// Measure travel in stops so both short and long crossings take three wheel ticks.
+const orderedDestinations = DESTINATIONS.flatMap(({ progressRange: r }) =>
+  r ? [{ start: r[0], end: r[1], mid: (r[0] + r[1]) / 2 }] : []
+).sort((a, b) => a.mid - b.mid);
+const stops = [0, ...orderedDestinations.map((d) => d.mid), 1];
+
+// Thresholds for Burst next-island targeting (total circuit ≈ 9325m):
+// Skip an island if you are already inside its zone, within ~300m of its entry edge,
+// or within ~513m of its center so Burst always leaps past the island right in front of you.
+const NEAR_ISLAND_EDGE_T = 0.032;
+const MIN_BURST_JUMP_T = 0.055;
+
+function computeNextBurstTarget(currentProgress: number): number {
+  const lap = Math.floor(currentProgress);
+  const t = currentProgress - lap;
+
+  // Build candidate stops spanning this lap and the start of the next lap for clean wrap-around.
+  const candidates = [
+    ...orderedDestinations.map((d) => ({ start: d.start, end: d.end, target: d.mid })),
+    { start: 1.0 - NEAR_ISLAND_EDGE_T * 0.5, end: 1.02, target: 1.0 },
+    ...orderedDestinations.map((d) => ({
+      start: 1 + d.start,
+      end: 1 + d.end,
+      target: 1 + d.mid,
+    })),
+  ];
+
+  const chosen = candidates.find((c) => {
+    const insideRange = t >= c.start && t <= c.end;
+    const rightBeforeEdge = t < c.start && c.start - t < NEAR_ISLAND_EDGE_T;
+    const tooCloseToTarget = c.target - t < MIN_BURST_JUMP_T;
+    return !insideRange && !rightBeforeEdge && !tooCloseToTarget && c.target > t;
+  });
+
+  return lap + (chosen ? chosen.target : 1 + stops[1]);
+}
+
+function advance(progress:number, steps:number) {
+  const lap=Math.floor(progress), t=progress-lap, n=stops.length-1;
+  const i=stops.findIndex(v=>v>t)-1;
+  const next=i+(t-stops[i])/(stops[i+1]-stops[i])+steps;
+  const whole=Math.floor(next/n), local=next-whole*n, j=Math.floor(local);
+  return lap+whole+stops[j]+(local-j)*(stops[j+1]-stops[j]);
+}
 
 export function PortfolioRuntime() {
   const progressRef = useRef(0);
@@ -57,6 +104,7 @@ export function PortfolioRuntime() {
 
   const [sailingProgress, setSailingProgress] = useState(0);
   const [worldMounted, setWorldMounted] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [isChartOpen, setIsChartOpen] = useState(false);
   const [hasScrolledOnce, setHasScrolledOnce] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
@@ -93,7 +141,22 @@ export function PortfolioRuntime() {
     const initialSnap = mobileViewportController.getSnapshot();
     if (initialSnap.isPortraitBlocked) return;
 
-    const id = requestAnimationFrame(() => setWorldMounted(true));
+    const start = () => setWorldMounted(true);
+    if (performance.getEntriesByName("first-contentful-paint").length) {
+      start();
+      return;
+    }
+    if (typeof PerformanceObserver !== "undefined" &&
+        PerformanceObserver.supportedEntryTypes?.includes("paint")) {
+      const observer = new PerformanceObserver(entries => {
+        if (entries.getEntriesByName("first-contentful-paint").length) start();
+      });
+      observer.observe({type: "paint", buffered: true});
+      // Some embedded browsers advertise paint timing but never send it.
+      const fallback = window.setTimeout(start, 1800);
+      return () => { observer.disconnect(); window.clearTimeout(fallback); };
+    }
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(start); });
     return () => cancelAnimationFrame(id);
   }, [isPortraitBlocked, worldMounted]);
 
@@ -136,6 +199,7 @@ export function PortfolioRuntime() {
     }
   }, [isMainMenu]);
 
+  const wheel = useRef({time:-Infinity, amount:0});
   const applyScrollDelta = useCallback(
     (deltaProgressPx: number) => {
       if (!isExploring || isChartOpen || isPortraitBlocked) return;
@@ -145,7 +209,8 @@ export function PortfolioRuntime() {
         setShowScrollHint(false);
       }
 
-      logicalProgressRef.current += deltaProgressPx / SCROLL_PIXELS_PER_CIRCUIT;
+      if (journeyManager.inFlight) return;
+      logicalProgressRef.current = advance(logicalProgressRef.current, Math.max(-1/3,Math.min(1/3,deltaProgressPx/300)));
       const progress = logicalProgressRef.current;
 
       sailingProgressRef.current = progress;
@@ -269,6 +334,29 @@ export function PortfolioRuntime() {
     });
   }, [nearbyDestination]);
 
+  const launchBurst = useCallback(() => {
+    if (isChartOpen || isPortraitBlocked || !journeyManager.launchBurst()) return;
+    const start = logicalProgressRef.current;
+    const end = computeNextBurstTarget(start);
+    journeyManager.burstFrom = journeyManager.sailingProgress;
+    journeyManager.burstTo = end;
+    logicalProgressRef.current = sailingProgressRef.current = end;
+    lastStateProgress.current = end;
+    setSailingProgress(end);
+    setHasScrolledOnce(true);
+    setShowScrollHint(false);
+    setCooldown(8);
+  }, [isChartOpen, isPortraitBlocked]);
+
+  useEffect(() => {
+    if (!isExploring) { setCooldown(0); return; }
+    if (!cooldown) return;
+    const id = window.setTimeout(() => {
+      setCooldown(Math.max(0, Math.ceil((journeyManager.burstAt + 8000 - performance.now()) / 1000)));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown,isExploring]);
+
   // Exploration input listeners — strictly active only in EXPLORING and unblocked orientation
   useEffect(() => {
     if (!isExploring || isPortraitBlocked) return;
@@ -288,7 +376,13 @@ export function PortfolioRuntime() {
       let dy = e.deltaY;
       if (e.deltaMode === 1) dy *= 33;
       else if (e.deltaMode === 2) dy *= 600;
-      applyScrollDelta(dy);
+      // Cap a continuous trackpad fling, including its inertial tail.
+      const now=performance.now(), w=wheel.current;
+      if(now-w.time>145 || w.amount*dy<0) w.amount=0;
+      w.time=now;
+      const pixels=Math.sign(dy)*Math.min(Math.abs(dy)*1.25,100-Math.abs(w.amount));
+      w.amount+=pixels;
+      if(pixels) applyScrollDelta(pixels);
     };
 
     let swipeIgnore = false;
@@ -383,7 +477,11 @@ export function PortfolioRuntime() {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isChartOpen) return;
-      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") {
+      if (e.code === "KeyB" && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        cancelMomentum();
+        launchBurst();
+      } else if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") {
         e.preventDefault();
         applyScrollDelta(e.key === "PageDown" ? 350 : 90);
       } else if (e.key === "ArrowUp" || e.key === "PageUp") {
@@ -394,7 +492,7 @@ export function PortfolioRuntime() {
         audioManager.unlock();
         audioManager.playSfx("menu-move");
         setIsChartOpen(true);
-      } else if ((e.key === "e" || e.key === "E") && canPromptNearby) {
+      } else if ((e.key === "e" || e.key === "E") && canPromptNearby && !journeyManager.inFlight) {
         e.preventDefault();
         openNearbyEncounter();
       } else if (e.key === "Escape") {
@@ -424,6 +522,7 @@ export function PortfolioRuntime() {
     isPortraitBlocked,
     isChartOpen,
     applyScrollDelta,
+    launchBurst,
     canPromptNearby,
     openNearbyEncounter,
     handleReturnToMenu,
@@ -469,14 +568,14 @@ export function PortfolioRuntime() {
       ) : null}
 
       {/* Main Menu (hidden/dissolved during Departure, Mist, Prologue, Exploring, Encounters) */}
-      <MainMenu
+      {(readiness.earthReady || isMainMenu || hasWebglFailure) && <MainMenu
         isOpen={(isMainMenu || hasWebglFailure) && !isEncounterOpen}
         isTransitioningOut={isDeparture}
         canContinue={canContinue}
         onContinueVoyage={handleContinueVoyage}
         onSetSail={handleSetSail}
         onOpenProfessionalPortfolio={handleOpenProfessionalPortfolio}
-      />
+      />}
 
       {/* Atmospheric Mist Layer bridging Entering Mist -> Prologue -> Leaving Mist */}
       <PrologueTransition />
@@ -504,7 +603,7 @@ export function PortfolioRuntime() {
         <>
           {!isChartOpen && (
             <div
-              className="fixed z-[35] flex items-center gap-4 md:gap-5 select-none"
+              className="voyage-toolbar fixed z-[35] flex items-center gap-2 select-none"
               style={{
                 top: "max(14px, env(safe-area-inset-top, 0px))",
                 left: "max(20px, env(safe-area-inset-left, 0px))",
@@ -570,15 +669,22 @@ export function PortfolioRuntime() {
           )}
 
           {/* Non-intrusive contextual approach affordance */}
-          {canPromptNearby && !isChartOpen && nearbyDestination && (
+          {!isChartOpen && journeyPhase === JourneyPhase.EXPLORING && (
+            <button type="button" className="voyage-control fixed z-[35] min-h-[44px] font-ui cursor-pointer disabled:cursor-default"
+              style={{right:"max(14px,env(safe-area-inset-right))",top:"max(14px,env(safe-area-inset-top))"}}
+              aria-label="Coup de Burst" aria-keyshortcuts="B" title="Coup de Burst (B)"
+              onClick={launchBurst} disabled={cooldown>0}>
+              {cooldown ? `Burst · ${cooldown}s` : viewport.isMobileDevice ? "Burst" : "Burst · B"}
+            </button>
+          )}
+          {canPromptNearby && cooldown <= 6 && !isChartOpen && nearbyDestination && (
             <button
               type="button"
               onClick={openNearbyEncounter}
-              className="fixed left-1/2 -translate-x-1/2 z-[35] min-h-[44px] px-5 py-2 flex items-center gap-3 font-ui text-xs md:text-sm tracking-[0.14em] uppercase text-[#FFF1CE] whitespace-nowrap transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
+              className="voyage-control voyage-prompt fixed left-1/2 -translate-x-1/2 z-[35] min-h-[44px] px-5 py-2 flex items-center gap-3 font-ui text-xs md:text-sm tracking-[0.14em] uppercase text-[#FFF1CE] whitespace-nowrap transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
               style={{
                 bottom: "max(18px, calc(env(safe-area-inset-bottom, 0px) + 10px))",
-                background:
-                  "radial-gradient(ellipse at center, rgba(11, 34, 56, 0.78) 0%, rgba(11, 34, 56, 0) 100%)",
+
                 textShadow: "0 1px 8px rgba(6, 18, 34, 0.85)",
               }}
             >

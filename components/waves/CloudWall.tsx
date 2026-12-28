@@ -70,7 +70,7 @@ function CloudWallInner({
 
     if (velocityRef && isVis) {
       const speed = Math.abs(velocityRef.current);
-      const stretch = 1 + speed * 0.15;
+      const stretch = 1 + Math.min(speed * 0.05, .12);
       groupRef.current.scale.set(1, 1, stretch);
     }
 
@@ -83,6 +83,7 @@ function CloudWallInner({
           | undefined;
         if (mat && typeof mat.opacity === "number") {
           mat.transparent = true;
+          mat.depthWrite = false;
           mats.push(mat as THREE.Material & { opacity: number; transparent: boolean });
         }
       });
@@ -100,7 +101,7 @@ function CloudWallInner({
   });
 
   return (
-    <group ref={groupRef}>
+    <group ref={groupRef} visible={false}>
       <Clouds material={THREE.MeshBasicMaterial} frustumCulled={false} texture={texture}>
         {puffs.map((p) => (
           <Cloud
@@ -114,6 +115,7 @@ function CloudWallInner({
             color={p.color ?? "#ffffff"}
             speed={p.speed ?? 0.05}
             concentrate={p.concentrate ?? "inside"}
+            opacity={0.33}
             fade={10}
           />
         ))}

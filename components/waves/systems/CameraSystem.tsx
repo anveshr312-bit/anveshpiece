@@ -60,7 +60,7 @@ function createOceanCameraSpline(): THREE.CatmullRomCurve3 {
       new THREE.Vector3(0, BREAKTHROUGH_HEIGHT, 0),
       new THREE.Vector3(
         0,
-        THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.7),
+        THREE.MathUtils.lerp(BREAKTHROUGH_HEIGHT, FINAL_CAMERA_HEIGHT, 0.57),
         FINAL_CAMERA_Z / 2
       ),
       new THREE.Vector3(0, FINAL_CAMERA_HEIGHT, FINAL_CAMERA_Z),
@@ -88,7 +88,7 @@ function createOceanLookAtSpline(): THREE.CatmullRomCurve3 {
   return new THREE.CatmullRomCurve3(
     [
       new THREE.Vector3(0, -20, -10),
-      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 20),
+      new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT - 4, FINAL_CAMERA_Z - 52),
       new THREE.Vector3(0, FINAL_LOOK_AT_HEIGHT, FINAL_CAMERA_Z - 60),
     ],
     false,
@@ -140,15 +140,21 @@ export function CameraSystem({
   const oceanLookSpline = useMemo(() => createOceanLookAtSpline(), []);
 
   const _pos = useMemo(() => new THREE.Vector3(), []);
+  const orientation = useRef<THREE.Quaternion | null>(null);
   const _lookAt = useMemo(() => new THREE.Vector3(), []);
   const _portraitCam = useMemo(() => new THREE.Vector3(10, 168, 12), []);
   const _portraitLook = useMemo(() => new THREE.Vector3(8, -32, -235), []);
+  const harborEye=useMemo(()=>new THREE.Vector3(43,45,-81),[]);
+  const harborFocus=useMemo(()=>new THREE.Vector3(-51,-7,-337),[]);
+  const phoneEye=useMemo(()=>new THREE.Vector3(42,112,75),[]);
+  const phoneFocus=useMemo(()=>new THREE.Vector3(-25,8,-308),[]);
   const _shipScratch = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1);
     const aspect = size.width / Math.max(size.height, 1);
     const heroFov = computeResponsiveHeroFov(aspect);
+    let portraitVoyage = 0;
     const portraitWeight = aspect < 1.0 ? THREE.MathUtils.clamp((1.0 - aspect) / 0.35, 0, 1) : 0;
 
     if (!isFreeRoam) {
@@ -196,7 +202,9 @@ export function CameraSystem({
         }
 
         const targetSailing = sailingProgressRef ? sailingProgressRef.current : 0;
-        if (jPhase === JourneyPhase.LEAVING_MIST) {
+        if (performance.now()-journeyManager.burstAt < 2250) {
+          smoothedSailingCam.current = journeyManager.flightPosition;
+        } else if (jPhase === JourneyPhase.LEAVING_MIST) {
           // Ensure camera starts mist-exit synced directly to the ship's departure coordinates
           smoothedSailingCam.current = targetSailing;
         } else {
@@ -221,7 +229,8 @@ export function CameraSystem({
           const camTransform = getCameraWorldTransform(
             _shipScratch,
             smoothedSailingCam.current,
-            shipTransform.tangent
+            shipTransform.tangent,
+            aspect
           );
 
           // Blend smoothly out of portrait hero framing if on portrait screen
@@ -233,11 +242,24 @@ export function CameraSystem({
           _pos.copy(camTransform.position);
           _lookAt.copy(camTransform.lookAt);
 
+          // Keep the ship and the outer quay together on narrow phones.
+          portraitVoyage = (1-wHero) * (1-THREE.MathUtils.smoothstep(aspect,.44,.72));
+
+
           if (portraitWeight > 0.001 && wHero > 0.001) {
             _pos.lerp(_portraitCam, portraitWeight * wHero);
             _lookAt.lerp(_portraitLook, portraitWeight * wHero);
           }
         }
+      }
+
+      const lap=THREE.MathUtils.euclideanModulo(smoothedSailingCam.current,1);
+      const homeBlend=THREE.MathUtils.smoothstep(t,.83,1)*
+        (1-THREE.MathUtils.smoothstep(Math.min(lap,1-lap),.003,.061));
+      // Use the same view for both the intro landing and the loop return.
+      if(homeBlend>0){
+        _pos.lerp(_shipScratch.copy(harborEye).lerp(phoneEye,portraitWeight),homeBlend);
+        _lookAt.lerp(_shipScratch.copy(harborFocus).lerp(phoneFocus,portraitWeight),homeBlend);
       }
 
       const phase = phaseInfoRef.current.phase;
@@ -257,8 +279,15 @@ export function CameraSystem({
         _pos.add(turbulenceOffset.current);
       }
 
+      _lookAt.y += journeyManager.burstLift * .8;
+      _pos.y += journeyManager.burstLift * .34;
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
+      if (!reducedMotion) {
+        camera.rotateZ(Math.sin(t * Math.PI * 2) * Math.min(.047, Math.abs(spring.velocity) * .12));
+        if (!orientation.current) orientation.current = camera.quaternion.clone();
+        camera.quaternion.copy(orientation.current.slerp(camera.quaternion, 1 - Math.exp(-18 * dt)));
+      } else orientation.current = null;
 
       const cam = camera as THREE.PerspectiveCamera;
       const speed = Math.abs(spring.velocity);
@@ -271,7 +300,8 @@ export function CameraSystem({
               THREE.MathUtils.smoothstep((spring.currentT - 0.5) * 2.0, 0.2, 0.95)
             )
           : BASE_FOV;
-      const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov, BASE_FOV, MAX_DYNAMIC_FOV);
+      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
+      const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
       if (Math.abs(nextFov - cam.fov) > 0.001) {
@@ -318,6 +348,7 @@ export function CameraSystem({
       freeroamPos.current.h = Math.max(1.5, freeroamPos.current.h);
 
       camera.position.set(freeroamPos.current.x, freeroamPos.current.h, freeroamPos.current.y);
+      orientation.current = null;
       camera.rotation.order = "YXZ";
       camera.rotation.y = yaw;
       camera.rotation.x = pitch;

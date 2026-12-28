@@ -59,6 +59,23 @@ class JourneyController {
   public phase: JourneyPhase = JourneyPhase.LOADING_DESCENT;
   public progress = 0;
   public sailingProgress = 0;
+  public burstAt = -Infinity;
+  public burstLift = 0;
+  public burstFrom = 0;
+  public burstTo = 0;
+  get inFlight() { return performance.now()-this.burstAt < 2000; }
+  get flightPosition() {
+    const u = Math.min(1,(performance.now()-this.burstAt)/2000);
+    return this.burstFrom+(this.burstTo-this.burstFrom)*u*u*(3-2*u);
+  }
+
+  launchBurst() {
+    const now = performance.now();
+    if (this.phase !== JourneyPhase.EXPLORING || this.orientationPaused ||
+        now - this.burstAt < 8000) return false;
+    this.burstAt = now;
+    return true;
+  }
   public sailingVelocity = 0;
   public departureStartProgress = 0;
   public mistIntensity = 0;
@@ -156,6 +173,10 @@ class JourneyController {
   setPhase(newPhase: JourneyPhase) {
     if (this.phase === newPhase) return;
     this.phase = newPhase;
+    if (newPhase !== JourneyPhase.EXPLORING) {
+      this.burstAt = -Infinity;
+      this.burstLift = 0;
+    }
     if (
       newPhase === JourneyPhase.MAIN_MENU ||
       newPhase === JourneyPhase.EXPLORING
