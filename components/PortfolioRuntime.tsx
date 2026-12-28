@@ -17,7 +17,7 @@ import {
   journeyManager,
 } from "@/components/waves/systems/JourneyManager";
 import {
-  findDestinationNearProgress,
+  DESTINATIONS, findDestinationNearProgress,
   resolveDestinationStatus,
   DestinationDefinition,
 } from "@/lib/journey/destinations";
@@ -51,7 +51,15 @@ const DestinationChart = dynamic(
   { ssr: false }
 );
 
-const SCROLL_PIXELS_PER_CIRCUIT = 3200;
+// Measure travel in stops so both short and long crossings take three wheel ticks.
+const stops = [0, ...DESTINATIONS.flatMap(({progressRange:r}) => r ? [(r[0]+r[1])/2] : []).sort((a,b)=>a-b), 1];
+function advance(progress:number, steps:number) {
+  const lap=Math.floor(progress), t=progress-lap, n=stops.length-1;
+  const i=stops.findIndex(v=>v>t)-1;
+  const next=i+(t-stops[i])/(stops[i+1]-stops[i])+steps;
+  const whole=Math.floor(next/n), local=next-whole*n, j=Math.floor(local);
+  return lap+whole+stops[j]+(local-j)*(stops[j+1]-stops[j]);
+}
 
 export function PortfolioRuntime() {
   const progressRef = useRef(0);
@@ -156,6 +164,7 @@ export function PortfolioRuntime() {
     }
   }, [isMainMenu]);
 
+  const wheel = useRef({time:-Infinity, amount:0});
   const applyScrollDelta = useCallback(
     (deltaProgressPx: number) => {
       if (!isExploring || isChartOpen || isPortraitBlocked) return;
@@ -165,7 +174,8 @@ export function PortfolioRuntime() {
         setShowScrollHint(false);
       }
 
-      logicalProgressRef.current += deltaProgressPx / SCROLL_PIXELS_PER_CIRCUIT;
+      if (journeyManager.inFlight) return;
+      logicalProgressRef.current = advance(logicalProgressRef.current, Math.max(-1/3,Math.min(1/3,deltaProgressPx/300)));
       const progress = logicalProgressRef.current;
 
       sailingProgressRef.current = progress;
@@ -291,10 +301,19 @@ export function PortfolioRuntime() {
 
   const launchBurst = useCallback(() => {
     if (isChartOpen || isPortraitBlocked || !journeyManager.launchBurst()) return;
-    // A short impulse on the same continuous route as wheel/touch input.
-    applyScrollDelta(35);
+    const start = logicalProgressRef.current;
+    const lap = Math.floor(start);
+    const next = stops.find(v=>v>start-lap+.0001);
+    const end = lap + (next ?? 1+stops[1]);
+    journeyManager.burstFrom = journeyManager.sailingProgress;
+    journeyManager.burstTo = end;
+    logicalProgressRef.current = sailingProgressRef.current = end;
+    lastStateProgress.current = end;
+    setSailingProgress(end);
+    setHasScrolledOnce(true);
+    setShowScrollHint(false);
     setCooldown(8);
-  }, [isChartOpen, isPortraitBlocked, applyScrollDelta]);
+  }, [isChartOpen, isPortraitBlocked]);
 
   useEffect(() => {
     if (!isExploring) { setCooldown(0); return; }
@@ -324,7 +343,13 @@ export function PortfolioRuntime() {
       let dy = e.deltaY;
       if (e.deltaMode === 1) dy *= 33;
       else if (e.deltaMode === 2) dy *= 600;
-      applyScrollDelta(dy);
+      // Cap a continuous trackpad fling, including its inertial tail.
+      const now=performance.now(), w=wheel.current;
+      if(now-w.time>145 || w.amount*dy<0) w.amount=0;
+      w.time=now;
+      const pixels=Math.sign(dy)*Math.min(Math.abs(dy)*1.25,100-Math.abs(w.amount));
+      w.amount+=pixels;
+      if(pixels) applyScrollDelta(pixels);
     };
 
     let swipeIgnore = false;
@@ -434,7 +459,7 @@ export function PortfolioRuntime() {
         audioManager.unlock();
         audioManager.playSfx("menu-move");
         setIsChartOpen(true);
-      } else if ((e.key === "e" || e.key === "E") && canPromptNearby) {
+      } else if ((e.key === "e" || e.key === "E") && canPromptNearby && !journeyManager.inFlight) {
         e.preventDefault();
         openNearbyEncounter();
       } else if (e.key === "Escape") {
@@ -619,7 +644,7 @@ export function PortfolioRuntime() {
               {cooldown ? `Burst · ${cooldown}s` : viewport.isMobileDevice ? "Burst" : "Burst · B"}
             </button>
           )}
-          {canPromptNearby && !isChartOpen && nearbyDestination && (
+          {canPromptNearby && cooldown <= 6 && !isChartOpen && nearbyDestination && (
             <button
               type="button"
               onClick={openNearbyEncounter}

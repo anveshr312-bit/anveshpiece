@@ -197,7 +197,9 @@ export function CameraSystem({
         }
 
         const targetSailing = sailingProgressRef ? sailingProgressRef.current : 0;
-        if (jPhase === JourneyPhase.LEAVING_MIST) {
+        if (performance.now()-journeyManager.burstAt < 2250) {
+          smoothedSailingCam.current = journeyManager.flightPosition;
+        } else if (jPhase === JourneyPhase.LEAVING_MIST) {
           // Ensure camera starts mist-exit synced directly to the ship's departure coordinates
           smoothedSailingCam.current = targetSailing;
         } else {
@@ -258,6 +260,8 @@ export function CameraSystem({
         _pos.add(turbulenceOffset.current);
       }
 
+      _lookAt.y += journeyManager.burstLift * .8;
+      _pos.y += journeyManager.burstLift * .34;
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
       if (!reducedMotion) {
@@ -277,7 +281,7 @@ export function CameraSystem({
               THREE.MathUtils.smoothstep((spring.currentT - 0.5) * 2.0, 0.2, 0.95)
             )
           : BASE_FOV;
-      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.85;
+      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
       const targetFOV = THREE.MathUtils.clamp(targetBaseFov + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);

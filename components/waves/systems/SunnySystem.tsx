@@ -134,6 +134,8 @@ export function SunnySystem({
         smoothedSailing.current = 0;
         journeyManager.returnToOriginPending = false;
       }
+    } else if (performance.now()-journeyManager.burstAt < 2250) {
+      smoothedSailing.current = journeyManager.flightPosition;
     } else if (journeyPhase === JourneyPhase.LEAVING_MIST) {
       smoothedSailing.current = targetSailing;
     } else {
@@ -187,9 +189,9 @@ export function SunnySystem({
       -(sea.dx * s + sea.dz * c) * .68 * pitchScale * motionMul;
 
     const age = reducedMotion ? Infinity : (performance.now()-journeyManager.burstAt)/1000;
-    const flight = THREE.MathUtils.clamp(age/1.2,0,1);
-    const lift = 12 * 4*flight*(1-flight);
-    const splash = age>=1.2 && age<1.85 ? 1-(age-1.2)/.65 : 0;
+    const flight = THREE.MathUtils.clamp(age/2,0,1);
+    const lift = 38 * 4*flight*(1-flight);
+    const splash = age>=2 && age<2.65 ? 1-(age-2)/.65 : 0;
     journeyManager.burstLift=lift;
     shipRef.current.position.y += heave + lift;
     pose.set(pitch - .32*Math.sin(2*Math.PI*flight),headingY,
