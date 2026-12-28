@@ -108,7 +108,9 @@ uniform float uShipActive;`
 
     vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
     // Break up distant mirror silhouettes without blurring the menu lettering.
-    distortion += smoothstep(175.,450.,distance) * (noise.xy*.026 + vSlope*.058);
+    float atSea = smoothstep(100.,210.,length(cameraPosition.xz-vec2(0.,-90.)));
+    distortion += atSea * smoothstep(75.,280.,distance)
+      * (noise.xy*vec2(.018,.064) + vSlope*vec2(.048,.17));
     vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );
 
     float theta = clamp(dot(eyeDirection, surfaceNormal), 0.0, 1.0);
@@ -122,8 +124,8 @@ uniform float uShipActive;`
                 + texture2D(normalSampler, seaUV.yx * .043 - vec2(.09,.04)*time).y - 1.;
     float band = vHeight + .28 * fleck;
     vec3 trough = vec3(.006,.056,.22);
-    vec3 lagoon = vec3(.008,.225,.47);
-    vec3 crest = vec3(.018,.56,.63);
+    vec3 lagoon = vec3(.006,.205,.45);
+    vec3 crest = vec3(.013,.58,.58);
     vec3 foamWhite = vec3(.78,.98,1.);
     vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.3,.12,band));
     bodyColor = mix(bodyColor,crest,smoothstep(.25,.98,band)*.74);
@@ -135,6 +137,7 @@ uniform float uShipActive;`
     // Refracted light over shallow sand. Sample only within the local cove.
     vec2 coast = seaUV-uCoast.xy;
     float shore = length(coast)-uCoast.z;
+    shore += 1.25*sin(coast.x*.26+cos(coast.y*.31))+.78*cos(coast.y*.45+coast.x*.2);
     float shallow = 1.-smoothstep(2.,40.,shore);
     float breaker = 0.;
     if(shallow>0.) {
@@ -145,8 +148,11 @@ uniform float uShipActive;`
       vec2 ripples=bed*.61+sin(bed.yx*.93+time);
       float lace = abs(sin(ripples.x+time*.5)+cos(ripples.y-time*.42)
                        +.68*sin(dot(ripples,vec2(.6,-1.1))));
-      vec3 sand = mix(vec3(.009,.35,.40),vec3(.05,.61,.58),shelf);
-      sand += vec3(.12,.25,.17)*(1.-smoothstep(.015,.23,lace)) * (.28+.72*shelf);
+      // Dark reef heads appear between sand bars as the surface refracts.
+      float rock = smoothstep(.58,.86,sin(.45*bed.x)*cos(.49*bed.y)+.33*fleck);
+      vec3 sand = mix(vec3(.006,.37,.44),vec3(.078,.68,.56),shelf);
+      sand = mix(sand,vec3(.014,.19,.23),rock*(1.-.55*shelf));
+      sand += vec3(.17,.32,.24)*(1.-smoothstep(.022,.19,lace)) * (.28+.72*shelf);
       bodyColor = mix(bodyColor,sand,shallow*.84);
       float tide = shore + vHeight*1.45 + fleck*3.8 + .72*sin(time*2.7+coast.x*.65);
       breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.5+.5*shelf)
@@ -191,9 +197,9 @@ uniform float uShipActive;`
     float reflLuma = dot(reflectionSample, vec3(0.299, 0.587, 0.114));
     // Fine strokes lose luminance when downsampled into smaller mirror targets.
     float brightFeature = smoothstep(.26, .73, reflLuma);
-    float artwork = harbor * brightFeature;
+    float artwork = harbor * brightFeature * (1.-atSea);
     float finalReflectance = mix(skyReflectance * (1.-.58*shallow), .94, artwork);
-    finalReflectance *= 1.-.76*smoothstep(180.,475.,distance)*(1.-artwork);
+    finalReflectance *= 1.-.91*smoothstep(165.,340.,distance)*(1.-artwork);
     finalReflectance *= 1.-.72*max(wakeFoam,breaker)*(1.-artwork);
 
     vec3 reflectedColor = reflectionSample * (1. + .24*artwork) + specularLight * mix(0.22, 0.08, brightFeature);
@@ -214,7 +220,7 @@ uniform float uShipActive;`
       albedo = mix(albedo,vec3(.14,.91,.89),pearl*(.48+.16*sin(25.*r-time)));
       albedo += vec3(.38,1.,.95)*rim;
     }
-    albedo = mix(albedo, uHorizon, smoothstep(240.,980.,distance));`;
+    albedo = mix(albedo, uHorizon, smoothstep(235.,770.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
   mat.needsUpdate = true;

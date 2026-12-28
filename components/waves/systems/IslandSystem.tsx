@@ -1,6 +1,8 @@
 "use client";
 
 import React, { MutableRefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useGLTF, useTexture } from "@react-three/drei";
+import { daylight } from "./EnvironmentController";
 import * as THREE from "three";
 import { ports, homePort } from "./WorldTrajectory";
 import { useFrame } from "@react-three/fiber";
@@ -101,6 +103,10 @@ function foosha(v:Village) {
     v.put("drum",cream,x,7,0,2.4,11,2.4);
     v.put("cone",tile,x,14,0,4,4,4,Math.PI/4);
   }
+  pier(v);
+}
+
+function pier(v:Village){
   for(let i=0;i<20;i++){
     v.put("block",i%2?"#d79457":"#efb36d",6,2,19+i*1.75,4,.5,1.65);
     if(i%4===0) for(const x of [4,8]) v.put("drum",wood,x,.4,19+i*1.75,.36,6,.36);
@@ -162,36 +168,55 @@ function scaffold(v:Village,z:number,base:number) {
 }
 
 function marineford(v:Village) {
-  // Two arms of a fortified harbour leave the centre open to the sea.
-  for(let i=0;i<=24;i++){
-    const a=(i/24-.5)*Math.PI*1.47;
-    const x=Math.sin(a)*31,z=-Math.cos(a)*31;
-    v.put("drum","#bafaff",x,0,z,8,1.4,8);
-    v.put("block","#9baec3",x,4,z,6.6,14,12,-a);
-    v.put("block",cream,x,11,z,6.8,1.5,12.4,-a);
-    v.put("block","#718ca9",x,13,z,3,3,11,-a);
-    if(i%4===0) {
-      v.put("drum","#d9e4ef",x,7,z,7,19,7);
-      v.put("cone","#244577",x,19,z,10,6,10,Math.PI/4);
+  // Low breakwaters and the twin rows of ramparts frame an open crescent.
+  for(let i=0;i<=40;i++){
+    const a=(i/40-.5)*Math.PI*1.7;
+    const x=31*Math.sin(a),z=-31*Math.cos(a);
+    const h=4+5*Math.max(0,Math.cos(a));
+    v.put("block","#9facbb",x,h/2-1,z,4.7,h+2,10,-a);
+    v.put("block","#fff4dd",x,h,z,4.8,1,10.2,-a);
+    for(const d of [26,36])v.put("block","#bcccd6",d*Math.sin(a),h+.65,-d*Math.cos(a),5.1,1.4,.65,-a);
+    if(i%4===0){
+      v.put("drum","#6a7d91",x,h,z,2.2,2,2.2);
+      v.put("block","#34415a",x,h+1,z+2,.8,.8,4);
     }
   }
-  v.put("block","#b8cdda",0,5,-14,48,15,30);
-  for(let i=0;i<3;i++){
-    const w=42-10*i, y=16+9*i;
-    v.put("block","#fff7e6",0,y,-13,w,9,16);
-    for(let j=-2;j<=2;j++) v.put("block","#182e4d",j*w/6,y,-4.8,2,4,.5);
-    v.put("cone","#19385d",0,y+7,-13,w*.89,9,19,Math.PI/4);
-    for(const sign of [-1,1]) v.put("block","#234467",sign*w*.52,y+4,-5,8,1.6,12,0,sign*.38);
+  v.put("block","#cbd8de",0,2,-11,52,8,38);
+  v.put("block","#fff5de",0,6,-11,52,.65,38);
+  for(const side of [-1,1]){
+    for(let i=0;i<3;i++){
+      const x=side*(28+i), z=-19+12*i,h=[27,22,15][i];
+      v.put("hill","#927e70",x,6,z,6,h,8,0,-side*.07);
+      for(let j=0;j<8;j++){
+        const a=j*Math.PI/4;
+        v.put("round",j%2?"#ab9281":"#c7ae97",x+4*Math.sin(a),2,z+4*Math.cos(a),3,h*(.41+.36*Math.cos(a)**2),4,a,.13);
+      }
+      v.put("round","#ccb491",x,6,z+2,5,h*.97,7);
+      v.put("drum",cream,x,6+h,z,1.55,4,1.55);
+      v.put("cone","#9e3537",x,9+h,z,2.2,2,2.2);
+      v.put("drum",wood,x,11+h,z,.11,6,.11);
+      v.put("block",cream,x+1.7,13+h,z,3.5,1.4,.15);
+    }
+    for(let i=0;i<12;i++){
+      const x=(9+i%4*4.3)*side,z=-2+Math.floor(i/4)*3.9;
+      v.house(x,6,z,.86+.25*Math.cos(i)**2,i%2?"#476665":"#9e3537");
+      if(v.detailed)v.tree(x+.8,6,z+1.8,.52);
+    }
+    v.put("drum","#a2b6c9",side*21,7,8,4,12,4);
+    v.put("drum",cream,side*21,13,8,4.3,1,4.3);
+    for(let k=0;k<12;k++)v.put("block","#eef3ee",side*21+3.7*Math.cos(k*.524),14,8+3.7*Math.sin(k*.524),.96,1.3,1);
   }
-  v.put("block","#8e99a3",0,2,4,16,6,11);
-  v.put("block",cream,0,5,4,17,.8,12);
-  for(let i=0;i<5;i++) v.put("block","#556477",0,4-i,10+i,8,1,1.1);
-  scaffold(v,4,5);
-  if(v.detailed) for(const s of [-1,1]){
-    for(let i=0;i<5;i++) v.put("block","#354760",s*18,6,10+i*2,1,3,1);
-    v.put("drum",wood,s*18,21,-10,.27,17,.27);
-    v.put("block","#bc3940",s*18+3,27,-10,6,3,.44,0,.13);
+  v.put("block","#c4d2de",0,15,-14,39,22,20);
+  for(let k=0;k<6;k++)v.put("block","#e5e7dd",0,10+k*2.6,-14,45-k*1.2,2.63,20.1);
+  for(let i=0;i<4;i++){
+    const w=32-6*i,y=27+i*4.1;
+    v.put("block",i===0?"#ba4141":cream,0,y,-14,w,4.5,14);
+    for(let j=-4;j<=4;j++)v.put("block","#253651",j*w/10,y,-6.9,w*.06,2.6,.4);
+    v.put("cone","#1f334d",0,y+4,-14,(w+6)*.71,5,13,Math.PI/4);
+    for(const s of [-1,1])v.put("block","#20364e",s*(w/2+1.6),y+2.9,-11,5,1,14,0,s*.38);
   }
+  scaffold(v,5,6);
+  for(let i=0;i<6;i++)v.put("block","#879fb8",0,6-i,8+i,10,1,1.1);
 }
 
 function egghead(v:Village) {
@@ -386,26 +411,258 @@ function Gulls({still,count}:{still:boolean;count:number}) {
   </group>;
 }
 
-function Landmark({spot,close,still}:{spot:Spot;close:boolean;still:boolean}) {
+function scenery(v:Village,id:string){
+  if(id==="home"){
+    v.put("terrain","#ffffff",0,-.72,0,24,1,24);
+    v.outcrop(-19,-11,8);
+    v.outcrop(19,-7,6);
+    v.palm(13,13,.97);
+    v.palm(-10,16,.8);
+    // Leave the harbour mouth open between the headlands.
+    for(let j=0;j<4;j++){
+      const x=-18+j*12, h=[12,22,17,8][j];
+      v.put("hill","#50784a",x,0,-24,12,h,12);
+      for(let k=0;k<36;k++){
+        const a=2.4*k,r=Math.sqrt(k/36);
+        v.tree(x+10*r*Math.sin(a),h*Math.sqrt(1-r*r)-1,-24+10*r*Math.cos(a),.48+.34*Math.cos(a)**2);
+      }
+    }
+    // One working mill on the ridge above the village.
+    v.put("drum",cream,-12,7,0,2.35,11,2.35);
+    v.put("cone",tile,-12,14,0,3.7,4,3.7,Math.PI/4);
+    pier(v);
+  }
+  if(id==="water-7")waterSeven(v);
+  if(id==="loguetown"){
+    v.beach(31);
+    v.put("block","#cd9760",0,2,25,18,4,10);
+    scaffold(v,25,4);
+    for(const s of [-1,1]){
+      v.put("block",wood,s*14,2,30,4,1.1,18);
+      for(let j=0;j<5;j++)v.put("drum",wood,s*14+2,1,22+j*4,.43,5,.43);
+    }
+  }
+  if(id==="fishman-island")coral(v);
+  if(id==="skypiea")skyArchipelago(v);
+}
+
+function skyArchipelago(v:Village){
+  // Angel Beach sits on its own low cloud beside the forest of Upper Yard.
+  for(const [cx,cy,cz,r] of [[-7,29,-5,26],[22,23,10,14]]){
+    v.put("hill","#eeeaff",cx,cy,cz,r,4,r*.85);
+    for(let j=0;j<65;j++){
+      const a=j*2.4,d=r*Math.sqrt(j/65),s=3+3*Math.cos(j)**2;
+      v.put("hill",j%3?"#fffbf1":"#ddeaff",cx+d*Math.cos(a),cy-2+2*Math.sin(a),cz+d*.86*Math.sin(a),s*1.38,s,s*1.1);
+    }
+  }
+  for(let i=0;i<3;i++){
+    for(let j=0;j<=48;j++){
+      const angle=i*Math.PI*2/3+j*.15;
+      const x=-7+2.25*Math.sin(angle)+j*.1, z=-4+2.25*Math.cos(angle);
+      v.put("hill",["#33814d","#76ad47","#a6c640"][i],x,32+.92*j,z,1.62-j*.018,1.8,1.62-j*.018,angle,-.25*Math.cos(angle));
+      if(j%13===i+4)v.put("hill","#78ae47",x+3*Math.sin(angle),33+.92*j,z+3*Math.cos(angle),4,.57,1.63,angle-Math.PI/2,.44);
+    }
+  }
+  for(let i=0;i<9;i++)v.put("hill",cream,5*Math.cos(i)-4,66,5*Math.sin(i)-4,4,2.4,4);
+  v.put("drum",gold,-5,71,-4,1.8,4,1.8);
+  v.put("drum",gold,-5,69,-4,2.5,1,2.5);
+  for(let i=0;i<26;i++){
+    const a=i*2.4,r=3+i%4;
+    v.put("hill","#f2ffff",r*Math.cos(a),.8,r*Math.sin(a),3.1,1.3+i%3,3.1);
+    for(let j=0;j<9;j++){
+      const width=r*(.36+.006*(j-4)**2);
+      v.put("hill",i%2?"#aff1ff":"#66ccf2",width*Math.cos(a+j*.22),2+j*3.1,width*Math.sin(a+j*.22),.94,3,.94,a,.18);
+    }
+  }
+}
+
+// Mesh copies share immutable geometry and textures from the loader cache.
+// Keep the original painted lighting and tint it with the voyage's sun.
+function PortModel({name,scale,position,turn=0}:{
+  name:string; scale:number|[number,number,number]; position:[number,number,number]; turn?:number;
+}) {
+  const {scene}=useGLTF("/models/ports/"+name+".glb","/draco/");
+  const model=useMemo(()=>{
+    const copy=scene.clone();
+    copy.traverse(child=>{
+      if(!(child instanceof THREE.Mesh))return;
+      const mat=child.material=child.material.clone();
+      if(mat.map)mat.map.anisotropy=4;
+      if(!mat.isMeshBasicMaterial)return;
+      mat.toneMapped=false;
+      mat.onBeforeCompile=(shader:THREE.WebGLProgramParametersWithUniforms)=>{
+        shader.uniforms.uEvening=daylight.sunset;
+        shader.fragmentShader="uniform float uEvening;\n"+shader.fragmentShader.replace(
+          "#include <color_fragment>", `#include <color_fragment>
+          diffuseColor.rgb *= mix(vec3(1.06,1.07,1.08),vec3(1.17,.87,.77),uEvening);`);
+      };
+    });
+    return copy;
+  },[scene]);
+  React.useEffect(()=>()=>model.traverse(m=>{
+    if(m instanceof THREE.Mesh)m.material.dispose();
+  }),[model]);
+  return <primitive object={model} scale={scale} position={position} rotation-y={turn} dispose={null}/>;
+}
+
+class LocalFallback extends React.Component<{children:React.ReactNode;fallback:React.ReactNode}> {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true}}
+  componentDidCatch(error:Error){console.warn("Using the low-detail landmark",error.message)}
+  render(){
+    return this.state.failed?this.props.fallback:
+      <React.Suspense fallback={this.props.fallback}>{this.props.children}</React.Suspense>;
+  }
+}
+
+function NewsCoo({still}:{still:boolean}) {
+  const bird=useRef<THREE.Group>(null);
+  const time=useRef(0);
+  useFrame((_,dt)=>{
+    if(!bird.current||still)return;
+    const a=time.current+=Math.min(.1,dt)*.31;
+    bird.current.position.set(18*Math.sin(a),13+2*Math.sin(a*3),19+10*Math.cos(a));
+    bird.current.rotation.set(.08*Math.cos(3*a),a+Math.PI/2,-.22);
+  });
+  return <group ref={bird} position={[11,13,21]}>
+    <PortModel name="coo" scale={.63} position={[0,0,0]}/>
+  </group>;
+}
+
+// Backlit cloud puffs are drawn together in view space. They drift slowly
+// across the foot of the ruins without obscuring the canopy or the bell.
+function CloudShelf({still}:{still:boolean}){
+  const ref=useRef<THREE.InstancedMesh>(null);
+  const uniforms=useMemo(()=>({clockTime:{value:0},sunset:daylight.sunset}),[]);
+  useFrame((_,dt)=>{if(!still)uniforms.clockTime.value+=Math.min(dt,.1)});
+  useLayoutEffect(()=>{
+    const mesh=ref.current!;
+    const matrix=new THREE.Matrix4();
+    for(let i=0;i<mesh.count;i++){
+      const a=i*2.4, far=i<38, r=far?44:32;
+      const w=11+10*Math.sin(1.73*i)**2;
+      matrix.makeScale(w,w*.72,1).setPosition(r*Math.cos(a),far?19+3*Math.sin(7*a):26+4*Math.sin(3*a),r*.73*Math.sin(a));
+      mesh.setMatrixAt(i,matrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+    mesh.computeBoundingSphere();
+  },[]);
+  return <instancedMesh ref={ref} args={[undefined,undefined,74]}>
+    <planeGeometry/>
+    <shaderMaterial transparent depthWrite={false} uniforms={uniforms}
+      vertexShader={`
+        uniform float clockTime;
+        varying vec2 p;
+        void main(){
+          vec4 center=modelViewMatrix*instanceMatrix[3];
+          float seed=instanceMatrix[3].x;
+          center.x+=2.*sin(clockTime*.23+seed);
+          center.y+=.68*cos(clockTime*.31+seed);
+          center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+          gl_Position=projectionMatrix*center;
+          p=uv*2.-1.;
+        }`}
+      fragmentShader={`
+        uniform float sunset;
+        varying vec2 p;
+        void main(){
+          float r=length(p)+.05*sin(9.*p.x+2.*sin(7.*p.y));
+          float light=smoothstep(-.6,.92,p.y-.24*p.x+.21*r);
+          vec3 blue=mix(vec3(.46,.66,.93),vec3(.52,.46,.65),sunset);
+          vec3 rim=mix(vec3(1.2,1.3,1.5),vec3(1.8,1.32,.87),sunset);
+          gl_FragColor=vec4(mix(blue,rim,light),.76*(1.-smoothstep(.36,1.,r)));
+          #include <colorspace_fragment>
+        }`}/>
+  </instancedMesh>;
+}
+
+function PearlDome(){
+  return <mesh position={[0,1,0]} scale={[29,26,29]}>
+    <sphereGeometry args={[1,36,22,0,Math.PI*2,0,Math.PI*.55]}/>
+    <shaderMaterial transparent depthWrite={false} vertexShader={`
+      varying vec3 n,eye;
+      void main(){
+        vec4 v=modelViewMatrix*vec4(position,1.);
+        eye=-v.xyz;
+        n=normalMatrix*normal;
+        gl_Position=projectionMatrix*v;
+      }`}
+      fragmentShader={`
+        varying vec3 n,eye;
+        void main(){
+          vec3 normal=normalize(n);
+          float rim=pow(1.-max(0.,dot(normal,normalize(eye))),2.6);
+          float gleam=smoothstep(.95,.99,dot(normal,normalize(vec3(-.42,.62,.55))));
+          vec3 hue=mix(vec3(.13,.88,1.),vec3(1.,.62,.94),.5+.5*sin(normal.y*11.));
+          gl_FragColor=vec4(hue+gleam+rim,.09+.78*rim+.46*gleam);
+          #include <colorspace_fragment>
+        }`}/>
+  </mesh>;
+}
+
+function HarborModels({id}:{id:string}){
+  switch(id){
+    case "home":return <PortModel name="dawn" scale={[1.26,1.64,1.26]} position={[0,.82,9]}/>;
+    case "water-7":return <PortModel name="canals" scale={[.28,.66,.34]} position={[0,1.1,17]} turn={Math.PI}/>;
+    case "egghead":return <PortModel name="future" scale={.59} position={[0,-.5,0]}/>;
+    case "loguetown":return <PortModel name="logue" scale={[.55,.8,.55]} position={[-6,.25,-6]}/>;
+    case "skypiea":return <>
+      <PortModel name="shandora" scale={[.19,.34,.18]} position={[-7,34,-5]}/>
+      <PortModel name="angel" scale={.56} position={[22,29,10]}/>
+    </>;
+    case "fishman-island":return <PortModel name="coral" scale={[.142,.3,.142]} position={[0,-6.5,0]}/>;
+    default:return null;
+  }
+}
+
+function MarineSign() {
+  const sign=useMemo(()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=512;canvas.height=176;
+    const ctx=canvas.getContext("2d")!;
+    ctx.font="bold 145px serif";ctx.textAlign="center";ctx.fillStyle="#14263f";
+    ctx.fillText("\u6d77",98,137);ctx.fillText("\u8ecd",414,137);
+    const texture=new THREE.CanvasTexture(canvas);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    return texture;
+  },[]);
+  React.useEffect(()=>()=>sign.dispose(),[sign]);
+  const logo=useTexture("/models/ports/marine.webp");
+  logo.colorSpace=THREE.SRGBColorSpace;
+  return <group position={[0,20,-3.8]}>
+    <mesh><planeGeometry args={[31,11]}/><meshBasicMaterial map={sign} transparent depthWrite={false}/></mesh>
+    <mesh position={[0,0,.1]}><planeGeometry args={[7,5]}/><meshBasicMaterial map={logo}/></mesh>
+  </group>;
+}
+
+function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;still:boolean;painted?:boolean}) {
   const batches=useMemo(()=>{
     const v=new Village(close);
-    if(spot.id==="home") foosha(v);
-    if(spot.id==="water-7") waterSeven(v);
-    if(spot.id==="marineford") marineford(v);
-    if(spot.id==="egghead") egghead(v);
-    if(spot.id==="loguetown") loguetown(v);
-    if(spot.id==="skypiea") skypiea(v);
-    if(spot.id==="fishman-island") coral(v);
-    if(spot.id==="lost-navigation") wreck(v);
+    if(painted)scenery(v,spot.id);
+    else if(spot.id==="home") foosha(v);
+    else if(spot.id==="water-7") waterSeven(v);
+    else if(spot.id==="marineford") marineford(v);
+    else if(spot.id==="egghead") egghead(v);
+    else if(spot.id==="loguetown") loguetown(v);
+    else if(spot.id==="skypiea") skypiea(v);
+    else if(spot.id==="fishman-island") coral(v);
+    else if(spot.id==="lost-navigation") wreck(v);
     return Array.from(v.batches);
-  },[spot,close]);
+  },[spot,close,painted]);
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw}>
+    {painted && <HarborModels id={spot.id}/>}
+    {painted && spot.id==="skypiea" && <CloudShelf still={still}/>}
+    {painted && spot.id==="fishman-island" && <PearlDome/>}
+    {spot.id==="marineford" && <LocalFallback fallback={null}><MarineSign/></LocalFallback>}
+    <group scale={painted&&spot.id==="water-7"?[.68,.89,.68]:1} position-y={painted&&spot.id==="water-7"?3:0}>
     {batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts} still={still} detailed={close}/>)}
+    </group>
     {close && (spot.id==="water-7" || spot.id==="loguetown") &&
       <group position={[12,9,11]}><Gulls count={3} still={still}/></group>}
     {spot.id==="lost-navigation" && <Gulls count={1} still/>}
     {spot.id==="home" && <>
-      <Windmill x={-12} still={still}/><Windmill x={12} still={still}/>
+      <Windmill x={-12} still={still}/>
+      {painted?<LocalFallback fallback={null}><NewsCoo still={still}/></LocalFallback>:<Windmill x={12} still={still}/>}
       {close && <Gulls still={still} count={3}/>}
     </>}
   </group>;
@@ -418,10 +675,13 @@ function Nearby({spot,phase,quality,still}:{
   useFrame(({camera})=>{
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
-    const next=!active||d>1050?0:d<(quality.tier==="low"?260:440)?2:1;
+    const next=!active||d>1050?0:d<(quality.tier==="low"?335:460)?2:1;
     if(next!==lod)setLod(next);
   });
-  return lod?<Landmark spot={spot} close={lod===2} still={still}/>:null;
+  if(!lod)return null;
+  const plain=<Landmark spot={spot} close={lod===2} still={still}/>;
+  if(lod<2||spot.id==="lost-navigation"||spot.id==="marineford")return plain;
+  return <LocalFallback fallback={plain}><Landmark spot={spot} close still={still} painted/></LocalFallback>;
 }
 
 export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {

@@ -133,7 +133,9 @@ export function EnvironmentController({
     const sailing = journeyManager.phase===JourneyPhase.EXPLORING ||
       journeyManager.phase===JourneyPhase.DESTINATION_ENCOUNTER;
     const progress = THREE.MathUtils.euclideanModulo(journeyManager.sailingProgress,1);
-    const sunset = sailing ? THREE.MathUtils.smoothstep(Math.min(progress,1-progress),.055,.18) : 0;
+    const sunset = sailing ? THREE.MathUtils.smoothstep(Math.min(progress,1-progress),.055,.18)
+      * (1-.72*THREE.MathUtils.smoothstep(progress,.36,.52)
+        +.54*THREE.MathUtils.smoothstep(progress,.65,.8)) : 0;
     const amount = daylight.sunset.value = THREE.MathUtils.damp(daylight.sunset.value,sunset,3,dt);
     daylight.direction.value.copy(afternoon).lerp(evening,amount).normalize();
     daylight.horizon.value.copy(blue).lerp(amber,amount);

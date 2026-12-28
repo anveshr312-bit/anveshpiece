@@ -96,13 +96,14 @@ export function ReflectionTextSystem({
       rotation={[0.95, 0, 0.06]}
       scale={[1, -1, 1]}
     >
-      <mesh ref={meshRef} name="ReflectionTitleMesh" visible={false}>
+      <mesh ref={meshRef} name="ReflectionTitleMesh" visible={false} renderOrder={1000}>
         <planeGeometry args={[WIDTH, HEIGHT]} />
         <meshBasicMaterial
           ref={materialRef}
           map={texture}
           transparent
           opacity={0}
+          depthTest={false}
           depthWrite={false}
           side={THREE.DoubleSide}
           toneMapped={false}

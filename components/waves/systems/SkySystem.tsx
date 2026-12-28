@@ -22,10 +22,10 @@ function cloudBank() {
     for (let i = 0; i < 34; i++) {
       const x = (i+random())*canvas.width/34;
       const base = 154 - band*8 - random()*13;
-      const size = (band ? 14 : 8) + random()**2 * (band ? 53 : 22);
+      const size = (band ? 16 : 9) + random()**2 * (band ? 59 : 30);
       for (let j = -4; j <= 4; j++) {
         const radius = size * (.36+random()*.48) * (1-Math.abs(j)*.14);
-        const y = base - radius*(.46+random()*.28);
+        const y = base - radius*(.58+random()*.44) - 3*random();
         const width = (1.28+random()*.35)*radius;
         for (const wrap of [-canvas.width,0,canvas.width]) {
           const cx = x + j*size*.44 + wrap;
@@ -33,7 +33,7 @@ function cloudBank() {
           const gradient = ctx.createLinearGradient(cx,y-radius,cx,base);
           gradient.addColorStop(0,"#ffffff");
           gradient.addColorStop(.15,"#dcdcdc");
-          gradient.addColorStop(.65,"#888888");
+          gradient.addColorStop(.65,"#999999");
           gradient.addColorStop(1,"#474747");
           ctx.fillStyle = gradient;
           ctx.beginPath();
@@ -84,12 +84,16 @@ const SKY_FRAG = `
     if(view.y>0. && view.y<.25){
       vec2 uv = vec2(atan(view.z,view.x)/6.2831853+uDrift,view.y*4.);
       vec4 bank = texture2D(uBank,uv);
+      // A smaller, faster moving layer lights the gaps between the larger banks.
+      vec4 wisps = texture2D(uBank,uv*vec2(2.,1.49)+vec2(.31+uDrift,-.08));
+      bank.rgb=mix(bank.rgb,wisps.rgb,.52*wisps.a);
+      bank.a=max(bank.a,wisps.a*.78);
       float cover = bank.a * smoothstep(.002,.023,view.y) * (1.-smoothstep(.19,.25,view.y));
-      vec3 shade = mix(vec3(.34,.57,.79),vec3(.39,.20,.27),uSunset);
+      vec3 shade = mix(vec3(.24,.44,.72),vec3(.30,.15,.26),uSunset);
       vec3 trim = mix(vec3(1.28,1.33,1.24),vec3(1.68,.94,.48),uSunset);
       float edge = max(0.,bank.a-texture2D(uBank,uv+vec2(.00045,.022)).a);
-      vec3 cloud = mix(shade,trim,bank.r) + trim*.40*edge + exp(-5.*d)*vec3(.76,.32,.09);
-      col = mix(col,cloud,cover*.84);
+      vec3 cloud = mix(shade,trim,bank.r) + trim*.54*edge + exp(-5.*d)*vec3(.76,.32,.09);
+      col = mix(col,cloud,cover*.95);
     }
     float sun = 1.-smoothstep(.021,.024,d);
     col += uSunset * vec3(1.,.6,.22)*(3.*sun + .68*exp(-12.*d));
