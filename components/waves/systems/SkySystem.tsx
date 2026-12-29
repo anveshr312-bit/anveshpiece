@@ -9,46 +9,64 @@ import { journeyManager } from "./JourneyManager";
 import { ports } from "./WorldTrajectory";
 import { daylight } from "./EnvironmentController";
 
-// Bake two bands of billows once. The red channel holds light and alpha holds
-// coverage, so a change of sun angle never requires rebuilding the panorama.
+// Bake a seamless periodic FBM cumulus + cirrus panorama ONCE on mount (zero per-pixel FBM at runtime!)
+// R = cumulus density, G = directional sunlit self-light bias, B = high-altitude cirrus mask
 function cloudBank() {
-  const canvas = document.createElement("canvas");
-  canvas.width = 4096;
-  canvas.height = 160;
-  const ctx = canvas.getContext("2d")!;
-  let state = 704;
-  const random = () => ((state = Math.imul(1664525,state)+1013904223 >>> 0) / 4294967296);
-  for (let band = 0; band < 2; band++) {
-    for (let i = 0; i < 34; i++) {
-      const x = (i+random())*canvas.width/34;
-      const base = 154 - band*8 - random()*13;
-      const size = (band ? 16 : 9) + random()**2 * (band ? 59 : 30);
-      for (let j = -4; j <= 4; j++) {
-        const radius = size * (.36+random()*.48) * (1-Math.abs(j)*.14);
-        const y = base - radius*(.58+random()*.44) - 3*random();
-        const width = (1.28+random()*.35)*radius;
-        for (const wrap of [-canvas.width,0,canvas.width]) {
-          const cx = x + j*size*.44 + wrap;
-          if (cx < -2*radius || cx>canvas.width+2*radius) continue;
-          const gradient = ctx.createLinearGradient(cx,y-radius,cx,base);
-          gradient.addColorStop(0,"#ffffff");
-          gradient.addColorStop(.15,"#dcdcdc");
-          gradient.addColorStop(.65,"#999999");
-          gradient.addColorStop(1,"#474747");
-          ctx.fillStyle = gradient;
-          ctx.beginPath();
-          ctx.ellipse(cx,y,width,radius,0,0,2*Math.PI);
-          ctx.fill();
-        }
-      }
+  const W = 512;
+  const H = 192;
+  const data = new Uint8Array(W * H * 4);
+
+  const hash = (ix: number, iy: number, px: number) => {
+    const wx = ((ix % px) + px) % px;
+    let n = (Math.imul(wx, 374761393) + Math.imul(iy, 668265263)) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const noiseP = (x: number, y: number, px: number) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy, px), b = hash(ix + 1, iy, px);
+    const c = hash(ix, iy + 1, px), d = hash(ix + 1, iy + 1, px);
+    return (a + (b - a) * ux) + ((c - a) + (a - b - c + d) * ux) * uy;
+  };
+  const fbmP = (u: number, v: number, baseX: number, baseY: number, seedY: number) => {
+    let sum = 0, amp = 0.5, freq = 1;
+    for (let o = 0; o < 4; o++) {
+      sum += amp * noiseP(u * baseX * freq, v * baseY * freq + seedY * freq, baseX * freq);
+      freq *= 2;
+      amp *= 0.5;
+    }
+    return sum;
+  };
+
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5) / H;
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      const base = fbmP(u, v, 9, 4, 3.1);
+      const detail = fbmP(u, v, 18, 9, 17.7);
+      // Center and expand contrast around 0.5 so billowing maritime cumulus banks read clearly
+      const raw = base * 0.70 + detail * 0.30;
+      const density = Math.max(0, Math.min(1, (raw - 0.30) / 0.42));
+      const litS = fbmP((u + 0.014) % 1, Math.max(0, v - 0.032), 9, 4, 3.1);
+      const relief = Math.max(0, Math.min(1, 0.5 + (base - litS) * 4.5));
+      const cirrusRaw = fbmP(u, v, 6, 10, 41.3);
+      const cirrus = Math.max(0, Math.min(1, (cirrusRaw - 0.36) / 0.38));
+      const idx = (y * W + x) * 4;
+      data[idx] = Math.round(density * 255);
+      data[idx + 1] = Math.round(relief * 255);
+      data[idx + 2] = Math.round(cirrus * 255);
+      data[idx + 3] = 255;
     }
   }
-  const bank = new THREE.CanvasTexture(canvas);
+  const bank = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
   bank.wrapS = THREE.RepeatWrapping;
-  // Prevent mipmap selection seam where atan(view.z, view.x) wraps across -PI/+PI
+  bank.wrapT = THREE.ClampToEdgeWrapping;
   bank.generateMipmaps = false;
   bank.minFilter = THREE.LinearFilter;
   bank.magFilter = THREE.LinearFilter;
+  bank.needsUpdate = true;
   return bank;
 }
 
@@ -62,9 +80,8 @@ const SKY_VERT = `
   }
 `;
 
-// Calibrated for ACESFilmicToneMapping + sRGB output:
-// Natural photographic maritime sky with procedural multi-octave billowing cumulus & cirrus wisps
-// (replaces hard circular cartoon ellipse blobs) + sunlit silver-warm rim & horizon haze separation.
+// Fast baked-panorama sky: 2 texture reads total instead of 16 octaves of per-pixel FBM noise.
+// Preserves billowing maritime cumulus banks, sunlit rims, cirrus wisps & sunset grading.
 const SKY_FRAG = `
   varying vec2 vUv;
   varying vec3 vDirection;
@@ -72,33 +89,6 @@ const SKY_FRAG = `
   uniform float uSunset, uShafts, uDrift;
   uniform sampler2D uBank;
   uniform float uOpacity;
-
-  float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-  }
-  float vnoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-      f.y
-    );
-  }
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.5;
-    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
-      v += a * vnoise(p);
-      p = rot * p * 2.06 + vec2(13.7, 7.1);
-      a *= 0.5;
-    }
-    return v;
-  }
 
   void main() {
     vec3 horizon = uHorizon;
@@ -120,36 +110,31 @@ const SKY_FRAG = `
     col += mix(vec3(0.32, 0.42, 0.54), vec3(0.75, 0.36, 0.14), uSunset)
       * (0.11 * pow(sunDot, 5.0) + 0.26 * pow(sunDot, 32.0));
 
-    // Crisp, volumetric maritime cumulus banks (dark slate undersides + sunlit cream crests)
-    if (view.y > 0.004 && view.y < 0.44) {
-      float invY = 1.0 / (view.y + 0.11);
-      vec2 cp = view.xz * invY;
+    // Seamless periodic azimuth UV + elevation mapping (zero mipmap seam, 2 tex reads!)
+    if (view.y > 0.004 && view.y < 0.46) {
+      float az = atan(view.z, view.x) * 0.15915494 + 0.5;
+      float bandV = clamp(view.y * 2.35, 0.0, 1.0);
+      vec3 cSample = texture2D(uBank, vec2(az + uDrift * 1.4, bandV)).rgb;
 
-      vec2 p1 = cp * 0.72 + vec2(uDrift * 18.0, -uDrift * 6.0);
-      float baseShape = fbm(p1);
-      float detail = fbm(p1 * 2.5 + vec2(4.2, -1.7));
-      float density = baseShape * 0.72 + detail * 0.32;
-      float bankMask = smoothstep(0.515, 0.675, density);
-      float altFade = smoothstep(0.008, 0.06, view.y) * (1.0 - smoothstep(0.17, 0.36, view.y));
+      float density = cSample.r;
+      float bankMask = smoothstep(0.42, 0.68, density);
+      float altFade = smoothstep(0.01, 0.065, view.y) * (1.0 - smoothstep(0.20, 0.40, view.y));
       float cover = bankMask * altFade;
 
-      // Stronger directional self-shadowing gives clouds unmistakable 3D volume
-      float litSample = fbm(p1 + normalize(uSun.xz) * 0.14);
-      float selfLight = clamp(0.36 + (baseShape - litSample) * 4.2 + smoothstep(0.02, 0.24, view.y) * 0.75, 0.0, 1.0);
-      float silverRim = pow(sunDot, 7.0) * (1.0 - bankMask * 0.38) * 0.48;
+      float selfLight = clamp(0.24 + cSample.g * 0.58 + smoothstep(0.02, 0.24, view.y) * 0.58, 0.0, 1.0);
+      float silverRim = pow(sunDot, 7.0) * (1.0 - bankMask * 0.38) * 0.46;
 
       vec3 cShade = mix(vec3(0.14, 0.24, 0.39), vec3(0.17, 0.10, 0.17), uSunset);
       vec3 cLit   = mix(vec3(0.84, 0.83, 0.79), vec3(1.06, 0.62, 0.36), uSunset);
       vec3 cloudCol = mix(cShade, cLit, selfLight) + cLit * silverRim;
 
-      // Smooth horizon atmospheric melt
-      cloudCol = mix(horizon, cloudCol, smoothstep(0.006, 0.075, view.y));
-      col = mix(col, cloudCol, cover * 0.92);
+      cloudCol = mix(horizon, cloudCol, smoothstep(0.008, 0.075, view.y));
+      col = mix(col, cloudCol, cover * 0.90);
 
-      // Delicate high-altitude cirrus wisps
-      vec2 p2 = cp * vec2(0.26, 0.76) + vec2(uDrift * 28.0 + 9.1, 3.3);
-      float cirrus = smoothstep(0.58, 0.82, fbm(p2)) * smoothstep(0.09, 0.20, view.y) * (1.0 - smoothstep(0.28, 0.42, view.y));
-      col = mix(col, mix(vec3(0.68, 0.74, 0.80), vec3(0.88, 0.62, 0.42), uSunset), cirrus * 0.20);
+      // Delicate high-altitude cirrus wisps from baked B channel
+      float cirrusSample = texture2D(uBank, vec2(az * 1.5 + uDrift * 2.1 + 0.37, clamp((view.y - 0.05) * 2.3, 0.0, 1.0))).b;
+      float cirrus = smoothstep(0.44, 0.78, cirrusSample) * smoothstep(0.09, 0.20, view.y) * (1.0 - smoothstep(0.28, 0.44, view.y));
+      col = mix(col, mix(vec3(0.68, 0.74, 0.80), vec3(0.88, 0.62, 0.42), uSunset), cirrus * 0.22);
     }
 
     // Crisp sun disc + subtle horizontal anamorphic lens flare sheen (#86)

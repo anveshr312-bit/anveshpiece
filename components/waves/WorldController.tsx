@@ -100,7 +100,7 @@ export function WorldController({
       <EnvironmentController
         phaseInfoRef={phaseInfoRef}
         castShadows={qualityBudget.tier !== "low"}
-        shadowMapSize={qualityBudget.tier === "high" ? 2048 : 1024}
+        shadowMapSize={1024}
       />
 
       {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds */}

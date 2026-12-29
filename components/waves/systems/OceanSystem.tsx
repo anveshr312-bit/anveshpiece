@@ -356,9 +356,12 @@ export function OceanSystem({
       if (cachedTitleMesh && shouldReflect) {
         cachedTitleMesh.visible = true;
       }
+      const prevShadowAuto = renderer.shadowMap.autoUpdate;
+      renderer.shadowMap.autoUpdate = false;
       try {
         origOnBeforeRender.call(this, renderer, sc, cam, geo, mat, grp);
       } finally {
+        renderer.shadowMap.autoUpdate = prevShadowAuto;
         if (cachedTitleMesh) cachedTitleMesh.visible = false;
       }
     };

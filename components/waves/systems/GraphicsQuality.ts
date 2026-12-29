@@ -40,13 +40,13 @@ export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
   },
   high: {
     tier: "high",
-    dpr: [1.0, 1.5],
-    waterResolution: 512,
-    cloudSegments: 14,
-    starsCount: 4000,
-    globeSegments: [96, 48],
+    dpr: [1.0, 1.25],
+    waterResolution: 384,
+    cloudSegments: 12,
+    starsCount: 3500,
+    globeSegments: [80, 40],
     anisotropy: 4,
-    oceanCloudDensity: 1.0,
+    oceanCloudDensity: 0.95,
   },
 };
 

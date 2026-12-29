@@ -9,8 +9,221 @@ import { useFrame } from "@react-three/fiber";
 import type { QualityBudget } from "./GraphicsQuality";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager } from "./JourneyManager";
+import { FOOSHA_TREE_CROWNS } from "./fooshaTreesData";
 
 export const FOOSHA_GLB_PATH = "/models/ports/foosha_island.glb";
+
+// Build one lush Ghibli/BotW multi-layered leaf-cluster tree crown prototype (11 angled curved cards = 22 tris)
+// with smooth spherical outward normals so lighting wraps softly like a painted crown while alpha-cutout
+// leaves give crisp feathery silhouettes from every angle (zero blob spheres, zero flat X-cross cutouts!).
+function buildPaintedCrownGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  // UV sub-regions inside NewDH_FengCheCun_Plant_01-Alpha.webp (glTF flipY = false: v=0 top, v=1 bottom)
+  const UV_DOME: [number, number, number, number] = [0.09, 0.01, 0.985, 0.56];
+  const UV_BOUGH: [number, number, number, number] = [0.53, 0.64, 0.995, 0.995];
+  const UV_TUFT: [number, number, number, number] = [0.015, 0.60, 0.25, 0.815];
+
+  const tmpPos = new THREE.Vector3();
+  const tmpNorm = new THREE.Vector3();
+  const center = new THREE.Vector3(0, -0.35, 0);
+  const euler = new THREE.Euler(0, 0, 0, "YXZ");
+  const quat = new THREE.Quaternion();
+  const corner = new THREE.Vector3();
+
+  const addCard = (
+    cx: number, cy: number, cz: number,
+    w: number, h: number,
+    yaw: number, pitch: number, roll: number,
+    uvRect: [number, number, number, number]
+  ) => {
+    const base = positions.length / 3;
+    euler.set(pitch, yaw, roll);
+    quat.setFromEuler(euler);
+    const localCorners: Array<[number, number, number, number]> = [
+      [-0.5, -0.5, uvRect[0], uvRect[3]], // bottom-left
+      [ 0.5, -0.5, uvRect[2], uvRect[3]], // bottom-right
+      [ 0.5,  0.5, uvRect[2], uvRect[1]], // top-right
+      [-0.5,  0.5, uvRect[0], uvRect[1]], // top-left
+    ];
+    for (const [lx, ly, u, v] of localCorners) {
+      corner.set(lx * w, ly * h, 0).applyQuaternion(quat);
+      tmpPos.set(cx + corner.x, cy + corner.y, cz + corner.z);
+      positions.push(tmpPos.x, tmpPos.y, tmpPos.z);
+      uvs.push(u, v);
+
+      // Soft outward spherical normal blended slightly upward (unified sunlit Ghibli canopy shading)
+      tmpNorm.subVectors(tmpPos, center).normalize();
+      tmpNorm.y = tmpNorm.y * 0.72 + 0.38;
+      tmpNorm.normalize();
+      normals.push(tmpNorm.x, tmpNorm.y, tmpNorm.z);
+
+      // Baked height + outer-tip AO gradient (warm sunlit spring top, lush forest shadow underside)
+      const hT = THREE.MathUtils.clamp((tmpPos.y + 0.78) / 1.85, 0, 1);
+      const rT = THREE.MathUtils.clamp(Math.hypot(tmpPos.x, tmpPos.z) / 1.15, 0, 1);
+      const ao = THREE.MathUtils.lerp(0.68, 1.24, hT * 0.80 + rT * 0.20);
+      colors.push(
+        ao * THREE.MathUtils.lerp(0.84, 1.16, hT),
+        ao * THREE.MathUtils.lerp(0.92, 1.14, hT),
+        ao * THREE.MathUtils.lerp(0.76, 0.86, hT)
+      );
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  // Lower/mid skirt ring (5 angled feathery boughs wrapping the full 360° silhouette)
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.18;
+    const r = 0.42 + (i % 2) * 0.08;
+    addCard(
+      Math.sin(a) * r, -0.04 + (i % 2) * 0.14, Math.cos(a) * r,
+      1.62, 1.32,
+      a, -0.34 - (i % 2) * 0.12, (i % 2 ? 0.16 : -0.16),
+      i % 2 === 0 ? UV_BOUGH : UV_DOME
+    );
+  }
+  // Upper layered boughs (3 taller rounded dome cards for fluffy oak/camphor silhouette)
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.62;
+    addCard(
+      Math.sin(a) * 0.26, 0.50, Math.cos(a) * 0.26,
+      1.48, 1.28,
+      a, -0.58, (i === 1 ? 0.14 : -0.14),
+      UV_DOME
+    );
+  }
+  // Top apex rounded crown tufts (fluffy rounded crest, eliminates flat umbrella look)
+  addCard(0.0, 0.82, 0.06, 1.32, 1.22, 0.35, -0.95, 0.12, UV_BOUGH);
+  addCard(-0.08, 0.90, -0.08, 1.16, 1.12, 2.25, -1.08, -0.10, UV_TUFT);
+  // Subtle lower shadow skirt so sea-level upward angles never see hollow underside
+  addCard(0.0, -0.32, 0.0, 1.42, 1.30, 0.9, -1.46, 0.0, UV_BOUGH);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// Single InstancedMesh rendering all 320 Foosha tree crowns (7,040 tris total, 1 draw call!)
+// reusing the original artist's hand-painted leaf atlas from foosha_island.glb.
+function FooshaPaintedForest({
+  leafTexture,
+  still,
+}: {
+  leafTexture: THREE.Texture;
+  still: boolean;
+}) {
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const windTime = useRef({ value: 0 });
+
+  const { geometry, material } = useMemo(() => {
+    const geo = buildPaintedCrownGeometry();
+    const tex = leafTexture.clone();
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      alphaTest: 0.40,
+      transparent: false,
+      side: THREE.DoubleSide,
+      roughness: 0.76,
+      metalness: 0.0,
+      vertexColors: true,
+      envMapIntensity: 0.56,
+    });
+    mat.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+      shader.uniforms.uWindTime = windTime.current;
+      shader.uniforms.uSunDir = daylight.direction;
+      shader.vertexShader =
+        "uniform float uWindTime;\nvarying vec3 vCanopyWPos;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+           float hMask = clamp((transformed.y + 0.35) * 0.75, 0.0, 1.0);
+           vec4 instO = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+           float gust = sin(uWindTime * 1.55 + instO.x * 0.23 + instO.z * 0.19);
+           transformed.x += gust * 0.08 * hMask;
+           transformed.z += cos(uWindTime * 1.2 + instO.x * 0.17) * 0.05 * hMask;
+           vCanopyWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader =
+        "uniform vec3 uSunDir;\nvarying vec3 vCanopyWPos;\n" +
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `#include <color_fragment>
+             float lfL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+             // Keep lush sunlit coastal olive-emerald tones bright & alive without over-darkening texture
+             diffuseColor.rgb = mix(vec3(lfL), diffuseColor.rgb, 0.88) * vec3(1.18, 1.22, 0.94);`
+          )
+          .replace(
+            "#include <dithering_fragment>",
+            `vec3 vVL = normalize(cameraPosition - vCanopyWPos);
+             float bLit = pow(max(dot(vVL, -normalize(uSunDir)), 0.0), 3.5);
+             gl_FragColor.rgb += vec3(0.20, 0.26, 0.06) * bLit * 0.55;
+             #include <dithering_fragment>`
+          );
+    };
+    return { geometry: geo, material: mat };
+  }, [leafTexture]);
+
+  useLayoutEffect(() => {
+    const inst = meshRef.current;
+    if (!inst) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    // Bright near-white tint multipliers preserve the artist's painted leaf colors (never double-darken!)
+    const palette = ["#f4ffe0", "#e2f5c8", "#d4ecba", "#fff4cf", "#cde6be"];
+    for (let i = 0; i < FOOSHA_TREE_CROWNS.length; i++) {
+      const [cx, cy, cz, rx, ry, rz] = FOOSHA_TREE_CROWNS[i];
+      const yaw = ((i * 2.39996) % (Math.PI * 2));
+      const puff = 1.04 + ((i * 17) % 10) * 0.015;
+      dummy.position.set(cx, cy + ry * 0.14, cz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(rx * puff, ry * puff * 1.20, rz * puff);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      color.set(palette[i % palette.length]);
+      inst.setColorAt(i, color);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+  }, []);
+
+  useFrame((_, delta) => {
+    if (still) return;
+    windTime.current.value += Math.min(delta, 0.1);
+  });
+
+  React.useEffect(() => {
+    return () => {
+      geometry.dispose();
+      material.map?.dispose();
+      material.dispose();
+    };
+  }, [geometry, material]);
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geometry, material, FOOSHA_TREE_CROWNS.length]}
+      frustumCulled={false}
+    />
+  );
+}
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [homePort, ...ports];
@@ -604,30 +817,38 @@ function PortModel({name,scale,position,turn=0,still=false}:{
   const {scene,animations}=useGLTF("/models/ports/"+name+".glb","/draco/");
   const flowTime=useRef(0);
   const foliageWind=useRef({value:0});
-  const {model,mixer,animatedFlows,extraTex}=useMemo(()=>{
+  const {model,mixer,animatedFlows,extraTex,fooshaLeafTex}=useMemo(()=>{
     const copy=scene.clone();
     const animatedFlows:Array<{mat:THREE.MeshStandardMaterial;tex:THREE.Texture;kind:"falls"|"foam"}>=[];
     const extraTex:THREE.Texture[]=[];
+    let fooshaLeafTex: THREE.Texture | null = null;
     copy.traverse(child=>{
       if(!(child instanceof THREE.Mesh))return;
-      // Enable shadows on landmark meshes so sun-following shadow maps ground decks, cliffs, and cottages
+      // Only receive shadows on landmark meshes (never castShadow on 383K-tri islands -> huge FPS win!)
       child.receiveShadow = name === "foosha_island" || name === "water7_cinematic" || name === "marineford_upgraded";
-      child.castShadow = name === "foosha_island";
+      child.castShadow = false;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       const cloned = mats.map(raw => {
         const mat = raw.clone();
         if (mat.name && mat.name.includes("Aerial perspective")) {
           child.visible = false;
         }
+        if (name === "foosha_island" && child.name === "Foosha_VolumetricCanopy") {
+          // Hide the 102,400-tri smooth sphere blobs; replaced by 7,040-tri Ghibli leaf clusters
+          child.visible = false;
+        }
+        if (name === "foosha_island" && mat.name && mat.name.includes("Plant_01-Alpha") && mat.map && !fooshaLeafTex) {
+          fooshaLeafTex = mat.map;
+        }
         if (mat.map) {
-          mat.map.anisotropy = (name === "water7_cinematic" || name === "foosha_island" || name === "marineford_upgraded") ? 8 : 4;
+          mat.map.anisotropy = 4;
           if (mat.name && (mat.name.startsWith("W7_Stone") || mat.name.startsWith("W7_Roof") || mat.name.startsWith("W7_Wood") || mat.name.startsWith("W7_Falls") || mat.name.startsWith("W7_Foam"))) {
             mat.map.wrapS = THREE.RepeatWrapping;
             mat.map.wrapT = THREE.RepeatWrapping;
           }
         }
         if (mat.normalMap) {
-          mat.normalMap.anisotropy = 8;
+          mat.normalMap.anisotropy = 4;
           mat.normalMap.wrapS = THREE.RepeatWrapping;
           mat.normalMap.wrapT = THREE.RepeatWrapping;
         }
@@ -768,7 +989,7 @@ function PortModel({name,scale,position,turn=0,still=false}:{
         action.play();
       }
     }
-    return {model: copy, mixer: animMixer, animatedFlows, extraTex};
+    return {model: copy, mixer: animMixer, animatedFlows, extraTex, fooshaLeafTex};
   },[scene,animations,name]);
   useFrame((_,delta)=>{
     if(still)return;
@@ -805,7 +1026,14 @@ function PortModel({name,scale,position,turn=0,still=false}:{
       });
     };
   },[model,mixer,extraTex,name]);
-  return <primitive object={model} scale={scale} position={position} rotation-y={turn} dispose={null}/>;
+  return (
+    <group scale={scale} position={position} rotation-y={turn}>
+      <primitive object={model} dispose={null}/>
+      {name==="foosha_island" && fooshaLeafTex && (
+        <FooshaPaintedForest leafTexture={fooshaLeafTex} still={still}/>
+      )}
+    </group>
+  );
 }
 
 class LocalFallback extends React.Component<{children:React.ReactNode;fallback:React.ReactNode;loadingFallback?:React.ReactNode;onError?:()=>void}> {
@@ -1054,11 +1282,11 @@ export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spo
           try{
             useGLTF.preload("/models/ports/"+file+".glb","/draco/");
           }catch{}
-        },600+i*900));
+        },2600+i*2400));
       });
       timers.push(setTimeout(()=>{
         try{useTexture.preload("/models/ports/marine.webp");}catch{}
-      },2000));
+      },4200));
     };
     const timers:ReturnType<typeof setTimeout>[]=[];
     let unsub:(()=>void)|undefined;
