@@ -36,8 +36,14 @@ export function SunnySystem({
   const lastShipPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
   const smoothedSailing = useRef(0);
   const entryProgress = useRef(0);
-  const spray = useRef<THREE.Points>(null);
-  const drops = React.useMemo(() => new Float32Array(180 * 3), []);
+  const spray = useRef<THREE.InstancedMesh>(null);
+  const contactRef = useRef<THREE.Mesh>(null);
+  const sprayData = React.useMemo(() => Array.from({length: 96}, (_, i) => ({
+    side: i % 2 ? 1 : -1,
+    seed: (i * 0.618034) % 1,
+    scatter: 0.5 + 0.5 * Math.sin(i * 87.3),
+  })), []);
+  const sprayObj = React.useMemo(() => new THREE.Object3D(), []);
   const blast=useRef<THREE.InstancedMesh>(null);
   const blastPose=React.useMemo(()=>new THREE.Object3D(),[]);
   const jet = useRef<THREE.Group>(null);
@@ -49,8 +55,9 @@ export function SunnySystem({
     scene.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
+        // Real sun-following shadows across Thousand Sunny's deck, sails, and hull
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const mat of materials) {
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
@@ -72,7 +79,16 @@ export function SunnySystem({
             mat.map.colorSpace = THREE.SRGBColorSpace;
             mat.map.needsUpdate = true;
           }
-          if (!mat.roughnessMap) mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.26, 0.94);
+          // Real sky+sea IBL response: gleaming gold/brass lion figurehead & crisp backlit canvas sails
+          const isSail = mat.name === "surface_006" || mat.name === "surface_010";
+          mat.envMapIntensity = mat.metalness > 0.3 ? 1.35 : isSail ? 1.28 : 1.06;
+          if (isSail && mat.map) {
+            // Subtle sunlit canvas cloth transmission (keeps black Jolly Roger crisp while lifting shaded grey cloth)
+            mat.emissive.set("#e2dac2");
+            mat.emissiveMap = mat.map;
+            mat.emissiveIntensity = 0.18;
+          }
+          if (!mat.roughnessMap) mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.22, 0.88);
           if (mat.map && mat.map.anisotropy !== anisotropy) {
             mat.map.anisotropy = anisotropy;
             mat.map.needsUpdate = true;
@@ -245,30 +261,44 @@ export function SunnySystem({
     journeyManager.shipDirection.x = s;
     journeyManager.shipDirection.y = c;
 
+    if (contactRef.current) {
+      contactRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue && lift < 12;
+      if (contactRef.current.visible) {
+        contactRef.current.position.set(x, -2.86 + sea.height, z);
+        contactRef.current.rotation.set(-Math.PI / 2, 0, headingY);
+      }
+    }
     if (spray.current) {
-      const power = reducedMotion || lift>1 ? 0 : Math.max(splash,Math.min(1, speed / 14));
-      spray.current.visible = power > .05;
+      const power = reducedMotion || lift>1 ? 0 : Math.max(splash,Math.min(1, speed / 12));
+      spray.current.visible = power > .04;
       if (spray.current.visible) {
-        const dir = journeyManager.shipDirection;
-        spray.current.position.set(x, -3 + sea.height, z);
-        spray.current.rotation.y = Math.atan2(dir.x, dir.y);
-        for (let i=0; i<180; i++) {
-          const age = (t * 1.65 + i * .618034) % 1;
-          const scatter = .5 + .5 * Math.sin(i * 87);
-          drops[i*3] = (i%2 ? 1 : -1) * (1.6 + Math.sqrt(age) * (2 + scatter*5));
-          drops[i*3+1] = power * (1 + scatter * 3) * 4 * age * (1-age);
-          // Local -Y before the GLB root rotation, measured to the figurehead.
-          drops[i*3+2] = 2968.1 * SHIP_SCALE - age * (8 + scatter * 10);
-        }
-        if(splash>0){
-          for(let i=0;i<180;i++){
-            const angle=i*2.4, r=6+(1-splash)*12+Math.sin(i)*2;
-            drops[i*3]=Math.cos(angle)*r;
-            drops[i*3+1]=4*splash*(1-splash)*(3+5*Math.abs(Math.sin(i*3)));
-            drops[i*3+2]=Math.sin(angle)*r;
+        const mesh = spray.current;
+        mesh.position.set(x, -2.92 + sea.height, z);
+        mesh.rotation.y = headingY;
+        const n = sprayData.length;
+        for (let i=0; i<n; i++) {
+          const sd = sprayData[i];
+          const u = (t * 1.55 + sd.seed) % 1;
+          if (splash > 0) {
+            const ang = i * 2.4;
+            const r = 6 + (1 - splash) * 14 + Math.sin(i) * 2.2;
+            sprayObj.position.set(Math.cos(ang)*r, 4*splash*(1-splash)*(2.8+4.5*Math.abs(Math.sin(i*3))), Math.sin(ang)*r);
+            sprayObj.scale.set(1.2+sd.scatter, 3.6*splash*(0.5+sd.scatter), 1);
+            sprayObj.rotation.set(0, -ang, 0);
+          } else {
+            // Stretched velocity-aligned wisps peeling off bow & midship waterline
+            const spread = 2.0 + Math.sqrt(u) * (2.6 + sd.scatter * 5.2);
+            const rise = power * (0.9 + sd.scatter * 2.4) * 4 * u * (1 - u);
+            const aft = 10.6 - u * (9.5 + sd.scatter * 12.0);
+            sprayObj.position.set(sd.side * spread, rise, aft);
+            const fade = Math.sin(Math.PI * u) * power;
+            sprayObj.scale.set((0.8 + sd.scatter * 1.4) * (0.5 + u), (1.8 + sd.scatter * 3.0) * fade, 1);
+            sprayObj.rotation.set(-0.35 + u * 0.5, sd.side * 0.45, sd.side * (0.2 + u * 0.3));
           }
+          sprayObj.updateMatrix();
+          mesh.setMatrixAt(i, sprayObj.matrix);
         }
-        spray.current.geometry.attributes.position.needsUpdate = true;
+        mesh.instanceMatrix.needsUpdate = true;
       }
     }
     lastShipPos.current.copy(currentPos.current);
@@ -287,17 +317,42 @@ export function SunnySystem({
             blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false}/>
         </mesh>)}
       </group>
-      <points ref={spray} visible={false} frustumCulled={false}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[drops,3]} />
-        </bufferGeometry>
-        <pointsMaterial size={1.15} color="#defaff" transparent opacity={.85} depthWrite={false}
-          onBeforeCompile={shader => {
-            shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>",
-              `diffuseColor.a *= 1. - smoothstep(.18,.5,length(gl_PointCoord - .5));
-               #include <opaque_fragment>`);
-          }} />
-      </points>
+      {/* Grounded contact AO shadow hugging waterline beneath Thousand Sunny (#7) */}
+      <mesh ref={contactRef} visible={false} renderOrder={2}>
+        <planeGeometry args={[12.5, 23.5]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          vertexShader={`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`}
+          fragmentShader={`varying vec2 vUv; void main(){
+            vec2 p = (vUv - 0.5) * 2.0;
+            float r = length(vec2(p.x * 1.05, p.y * 0.96));
+            float a = (1.0 - smoothstep(0.18, 0.98, r)) * 0.56;
+            gl_FragColor = vec4(0.015, 0.045, 0.085, a);
+          }`}
+        />
+      </mesh>
+      {/* Stretched, noise-torn bow/wake sea-spray wisps (#74, backlit, never round dots) */}
+      <instancedMesh ref={spray} args={[undefined, undefined, 96]} visible={false} frustumCulled={false} renderOrder={6}>
+        <planeGeometry args={[1, 1]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          vertexShader={`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }`}
+          fragmentShader={`varying vec2 vUv;
+            float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+            float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y); }
+            void main(){
+              vec2 q = (vUv - 0.5) * 2.0;
+              float r = length(vec2(q.x * 1.15, q.y * 0.85));
+              float f = n2(q * 3.1 + 1.7) * 0.65 + n2(q * 7.2) * 0.35;
+              float a = smoothstep(0.32, 0.82, f + 0.18) * (1.0 - smoothstep(0.35, 1.0, r)) * 0.52;
+              if (a < 0.015) discard;
+              gl_FragColor = vec4(0.84, 0.91, 0.95, a);
+            }`}
+        />
+      </instancedMesh>
       <group ref={shipRef}>
         <primitive object={scene} scale={1} />
       </group>

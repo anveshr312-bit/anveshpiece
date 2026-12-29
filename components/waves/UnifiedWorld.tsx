@@ -77,13 +77,15 @@ export default React.memo(function UnifiedWorld({
       powerPreference: "high-performance" as const,
       alpha: false,
       toneMapping: THREE.ACESFilmicToneMapping,
-      toneMappingExposure: 1.0,
+      toneMappingExposure: 0.88,
     }),
     []
   );
 
   const handleCreated = useCallback((state: RootState) => {
     state.gl.outputColorSpace = THREE.SRGBColorSpace;
+    state.gl.shadowMap.enabled = true;
+    state.gl.shadowMap.type = THREE.PCFSoftShadowMap;
     const canvas = state.gl.domElement;
     canvas.addEventListener(
       "webglcontextlost",
@@ -111,6 +113,7 @@ export default React.memo(function UnifiedWorld({
         <Canvas
           camera={cameraConfig}
           gl={glConfig}
+          shadows={budget.tier !== "low"}
           dpr={budget.dpr}
           frameloop={orientationPaused ? "never" : "always"}
           resize={{ debounce: 90 }}
@@ -128,6 +131,15 @@ export default React.memo(function UnifiedWorld({
           />
         </Canvas>
       </CanvasErrorBoundary>
+      {/* Subtle zero-cost photographic edge vignette (keeps center hero & UI crisp) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 82% 76% at 50% 48%, rgba(0,0,0,0) 54%, rgba(4,10,18,0.34) 100%)",
+        }}
+      />
     </div>
   );
 });

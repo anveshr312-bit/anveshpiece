@@ -607,6 +607,9 @@ function PortModel({name,scale,position,turn=0,still=false}:{
     const extraTex:THREE.Texture[]=[];
     copy.traverse(child=>{
       if(!(child instanceof THREE.Mesh))return;
+      // Enable shadows on landmark meshes so sun-following shadow maps ground decks, cliffs, and cottages
+      child.receiveShadow = name === "foosha_island" || name === "water7_cinematic" || name === "marineford_upgraded";
+      child.castShadow = name === "foosha_island";
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       const cloned = mats.map(raw => {
         const mat = raw.clone();
@@ -626,7 +629,7 @@ function PortModel({name,scale,position,turn=0,still=false}:{
           mat.normalMap.wrapT = THREE.RepeatWrapping;
         }
         if (mat.isMeshStandardMaterial && name === "marineford_upgraded") {
-          mat.envMapIntensity = 0.62;
+          mat.envMapIntensity = 0.68;
           const mn = (mat.name || "").toLowerCase();
           if (mn.includes("leaves")) {
             mat.side = THREE.DoubleSide;
@@ -636,23 +639,49 @@ function PortModel({name,scale,position,turn=0,still=false}:{
           return mat;
         }
         if (mat.isMeshStandardMaterial && name === "foosha_island") {
-          mat.envMapIntensity = 0.72;
+          mat.envMapIntensity = 0.78;
           const mn = (mat.name || "").toLowerCase();
           const hasVcol = !!child.geometry.getAttribute("color");
           if (mn.includes("volumetricfoliage") || hasVcol) {
             mat.vertexColors = true;
-            mat.roughness = 0.65;
-            // Subtle organic wind sway on Foosha's 320 volumetric 3D canopies
+            mat.roughness = 0.68;
+            // Natural coastal olive-emerald tone grading (<60% saturation) + backlit leaf translucency
+            // + height contact darkening + organic harbor-breeze wind sway
             mat.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
               shader.uniforms.uWindTime = foliageWind.current;
-              shader.vertexShader = "uniform float uWindTime;\n" + shader.vertexShader.replace(
-                "#include <begin_vertex>",
-                `#include <begin_vertex>
-                 float hMask = clamp((transformed.y - 1.5) * 0.18, 0.0, 1.0);
-                 float gust = sin(uWindTime * 1.45 + transformed.x * 0.22 + transformed.z * 0.18);
-                 transformed.x += gust * 0.14 * hMask;
-                 transformed.z += cos(uWindTime * 1.15 + transformed.x * 0.16) * 0.09 * hMask;`
-              );
+              shader.uniforms.uSunDir = daylight.direction;
+              shader.vertexShader =
+                "uniform float uWindTime;\nvarying vec3 vLeafWorldPos;\n" +
+                shader.vertexShader.replace(
+                  "#include <begin_vertex>",
+                  `#include <begin_vertex>
+                   float hMask = clamp((transformed.y - 1.5) * 0.18, 0.0, 1.0);
+                   float gust = sin(uWindTime * 1.45 + transformed.x * 0.22 + transformed.z * 0.18);
+                   transformed.x += gust * 0.14 * hMask;
+                   transformed.z += cos(uWindTime * 1.15 + transformed.x * 0.16) * 0.09 * hMask;
+                   vLeafWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+                );
+              shader.fragmentShader =
+                "uniform vec3 uSunDir;\nvarying vec3 vLeafWorldPos;\n" +
+                shader.fragmentShader
+                  .replace(
+                    "#include <color_fragment>",
+                    `#include <color_fragment>
+                     float lfLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+                     // Pull candy green down into realistic sunlit coastal olive-emerald
+                     diffuseColor.rgb = mix(vec3(lfLuma), diffuseColor.rgb, 0.72) * vec3(0.76, 0.80, 0.66);
+                     // Subtle height-based contact darkening underneath trees
+                     float baseAO = smoothstep(-2.5, 16.0, vLeafWorldPos.y);
+                     diffuseColor.rgb *= mix(0.62, 1.04, baseAO);`
+                  )
+                  .replace(
+                    "#include <dithering_fragment>",
+                    `// Warm golden-green subsurface translucency when sun shines through leaves
+                     vec3 vViewLeaf = normalize(cameraPosition - vLeafWorldPos);
+                     float backLit = pow(max(dot(vViewLeaf, -normalize(uSunDir)), 0.0), 4.0);
+                     gl_FragColor.rgb += vec3(0.22, 0.28, 0.07) * backLit * 0.55;
+                     #include <dithering_fragment>`
+                  );
             };
           } else if (mn.includes("-alpha") && !mn.includes("noalpha")) {
             mat.side = THREE.DoubleSide;
@@ -664,7 +693,7 @@ function PortModel({name,scale,position,turn=0,still=false}:{
           return mat;
         }
         if (mat.isMeshStandardMaterial && name === "water7_cinematic") {
-          mat.envMapIntensity = 0.55;
+          mat.envMapIntensity = 0.68;
           const mn = mat.name || "";
           // Preserve vertex color attribute explicitly on trim ("2", "3", dark arches), stucco, and shoals
           const hasVcolAttr = !!child.geometry.getAttribute("color");

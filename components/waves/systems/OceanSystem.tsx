@@ -128,23 +128,24 @@ uniform float uShipActive;`
     float skyLight=smoothstep(.16,.53,dot(reflectionSample,vec3(.21,.72,.07)));
     reflectionSample=mix(reflectionSample,min(reflectionSample,vec3(.42,.62,.76)),atSea*skyLight);
     float theta = clamp(dot(eyeDirection, surfaceNormal), 0.0, 1.0);
-    float rf0 = 0.035;
-    float fresnel = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 4.2 );
-    float skyReflectance=mix(.052,.43,fresnel)*(1.-.58*atSea*skyLight);
+    float rf0 = 0.028;
+    float fresnel = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 4.8 );
+    float skyReflectance=mix(.045,.48,fresnel)*(1.-.52*atSea*skyLight);
 
-    // Two independently moving scales break up the cel bands at the crests.
+    // Two independently moving scales break up swell bands into physical water ripples.
     vec2 seaUV = worldPosition.xz;
     float fleck = texture2D(normalSampler, seaUV * .014 + vec2(.05,-.03)*time).x
                 + texture2D(normalSampler, seaUV.yx * .043 - vec2(.09,.04)*time).y - 1.;
     // Suppress undersampled swell on the sparse outer rings of the mesh.
     float band = vHeight*(1.-smoothstep(193.,405.,distance)) + .34*fleck;
     band += .17*swell.x+.12*swell.y;
-    vec3 trough = vec3(.006,.056,.22);
-    vec3 lagoon = vec3(.006,.205,.45);
-    vec3 crest = vec3(.013,.58,.58);
-    vec3 foamWhite = vec3(.78,.98,1.);
-    vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.58,.33,band));
-    bodyColor = mix(bodyColor,crest,smoothstep(.13,1.25,band)*.68);
+    // Natural low-saturation maritime water palette (real sea has weight & depth, never neon cyan)
+    vec3 trough = vec3(.004,.016,.048);
+    vec3 lagoon = vec3(.007,.062,.155);
+    vec3 crest = vec3(.018,.175,.225);
+    vec3 foamWhite = vec3(.66,.75,.79);
+    vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.58,.38,band));
+    bodyColor = mix(bodyColor,crest,smoothstep(.18,1.28,band)*.52);
     float lip = vHeight + .75*fleck;
     float harbor = (1.-atSea)*(1.-smoothstep(155.,270.,length(seaUV-vec2(0.,-216.))));
     bodyColor = mix(bodyColor,vec3(.008,.106,.25),harbor*.53);
@@ -167,13 +168,13 @@ uniform float uShipActive;`
                        +.68*sin(dot(ripples,vec2(.6,-1.1))));
       // Dark reef heads appear between sand bars as the surface refracts.
       float rock = smoothstep(.58,.86,sin(.45*bed.x)*cos(.49*bed.y)+.33*fleck);
-      vec3 sand = mix(vec3(.006,.37,.44),vec3(.078,.68,.56),shelf);
-      sand = mix(sand,vec3(.014,.19,.23),rock*(1.-.55*shelf));
-      sand += vec3(.17,.32,.24)*(1.-smoothstep(.022,.19,lace)) * (.28+.72*shelf);
-      bodyColor = mix(bodyColor,sand,shallow*.84);
+      vec3 sand = mix(vec3(.009,.14,.19),vec3(.038,.30,.28),shelf);
+      sand = mix(sand,vec3(.008,.09,.12),rock*(1.-.55*shelf));
+      sand += vec3(.08,.18,.15)*(1.-smoothstep(.022,.19,lace)) * (.28+.72*shelf);
+      bodyColor = mix(bodyColor,sand,shallow*.76);
       float tide = shore/shoalScale + vHeight*1.45 + fleck*3.8 + .72*sin(time*2.7+coast.x*.65);
-      breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.5+.5*shelf)
-        + (1.-smoothstep(.08,.45,abs(tide-4.1))) * .43 * shelf;
+      breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.42+.45*shelf)
+        + (1.-smoothstep(.08,.45,abs(tide-4.1))) * .32 * shelf;
     }
     // Thin darker strip at the land contact, even when the sun is behind it.
     bodyColor *= 1.-.38*(1.-smoothstep(-2.,6.,shore));
@@ -214,10 +215,14 @@ uniform float uShipActive;`
     waterBody *= 1.0 - 0.68 * uShipActive * (1.0 - smoothstep(1.04, 1.52, hullEllip));
     waterBody = mix(waterBody, foamWhite, clamp(wakeFoam + hullRim * .74
       + breaker + cap, 0., .92));
-    float glitter = pow(max(dot(reflect(-normalize(sunDirection),surfaceNormal),eyeDirection),0.),180.);
-    waterBody *= mix(vec3(1.),vec3(1.,.91,.84),uSunset);
-    waterBody += mix(vec3(1.,.84,.55),vec3(1.,.51,.13),uSunset)
-      * (glitter*.4 + uSunset*smoothstep(.33,.54,glitter+fleck*.45)*.42);
+    // Grounded sun glitter & subtle dual-lobe specular path across swells (day + evening)
+    vec3 sunN = normalize(sunDirection);
+    vec3 reflRay = reflect(-sunN, surfaceNormal);
+    float specTight = pow(max(dot(reflRay, eyeDirection), 0.), 260.);
+    float specBroad = pow(max(dot(reflRay, eyeDirection), 0.), 26.);
+    waterBody *= mix(vec3(1.), vec3(1., .91, .84), uSunset);
+    vec3 sunCol = mix(vec3(1., .94, .82), vec3(1., .56, .20), uSunset);
+    waterBody += sunCol * (specTight * 0.95 + specBroad * 0.08 + uSunset * smoothstep(.30, .54, specTight + fleck * .42) * .38);
 
 
     // Preserve bright reflected artwork (ANVESH title & sunny sails) clearly above sky background
@@ -235,12 +240,13 @@ uniform float uShipActive;`
 
     vec3 reflectedColor = reflectionSample * (1. + .24*artwork) + specularLight * mix(0.22, 0.08, brightFeature);
     vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
-    // A narrow, broken path follows the light in world space across the swells.
+    // A broken glittering road leads toward the sun in both daylight and golden hour
     vec2 toSun = normalize(sunDirection.xz);
     float line = dot(-eyeDirection.xz,toSun);
-    float path = smoothstep(.968,1.,line + .025*fleck);
-    float sparks = smoothstep(.10,.26,fleck + noise.x*.36 + vSlope.y);
-    albedo += vec3(1.,.62,.21)*path*uSunset*(.12+1.6*sparks);
+    float path = smoothstep(.962,1.,line + .024*fleck);
+    float sparks = smoothstep(.08,.25,fleck + noise.x*.36 + vSlope.y);
+    albedo += mix(vec3(1.,.94,.80), vec3(1.,.62,.21), uSunset)
+      * path * mix(0.32, 1.0, uSunset) * (.08 + 1.35 * sparks);
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<170.) {
       vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);
@@ -251,7 +257,7 @@ uniform float uShipActive;`
       albedo = mix(albedo,vec3(.14,.91,.89),pearl*(.48+.16*sin(25.*r-time)));
       albedo += vec3(.38,1.,.95)*rim;
     }
-    albedo = mix(albedo, uHorizon, smoothstep(520.,1510.,distance));`;
+    albedo = mix(albedo, uHorizon, smoothstep(560.,1650.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
   mat.needsUpdate = true;

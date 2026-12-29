@@ -1,23 +1,87 @@
 "use client";
 
-import React, { useRef, MutableRefObject } from "react";
-import { useFrame } from "@react-three/fiber";
+import React, { useRef, useEffect, MutableRefObject } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
-// All three passes share one sun and the same linear-space horizon colour.
+// All passes share one motivated sun and the same linear-space horizon colour.
 export const daylight = {
   sunset: { value: 0 },
-  direction: { value: new THREE.Vector3(48,76,40).normalize() },
-  horizon: { value: new THREE.Color(.42,.76,.94) },
+  direction: { value: new THREE.Vector3(62, 54, 48).normalize() },
+  horizon: { value: new THREE.Color(0.22, 0.43, 0.62) },
 };
 const afternoon = daylight.direction.value.clone();
-const evening = new THREE.Vector3(-1,.048,.06).normalize();
+const evening = new THREE.Vector3(-1, 0.085, 0.14).normalize();
 const blue = daylight.horizon.value.clone();
-const amber = new THREE.Color(1.1,.48,.20);
-const warmKey = new THREE.Color("#ffaf64");
+const amber = new THREE.Color(0.68, 0.30, 0.13);
+const warmKey = new THREE.Color("#ffad60");
+
+// Build a physical equirectangular sky+sea environment map once (zero network fetch, <15ms)
+// so metals, brass, timber, glass, sails, and stone receive real sky-to-ocean IBL reflections.
+function buildMaritimeEnvMap(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const W = 256;
+  const H = 128;
+  const data = new Float32Array(W * H * 4);
+  const sunDir = daylight.direction.value.clone().normalize();
+  const dir = new THREE.Vector3();
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5) / H; // 0 = top (+Y), 1 = bottom (-Y)
+    const theta = v * Math.PI;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / W;
+      const phi = (u - 0.5) * Math.PI * 2;
+      dir.set(sinT * Math.cos(phi), cosT, sinT * Math.sin(phi));
+      let r = 0, g = 0, b = 0;
+      if (dir.y >= 0) {
+        // Rayleigh-inspired maritime sky dome (brighter horizon, rich cobalt zenith)
+        const h = Math.pow(dir.y, 0.58);
+        r = THREE.MathUtils.lerp(0.68, 0.08, h);
+        g = THREE.MathUtils.lerp(0.84, 0.28, h);
+        b = THREE.MathUtils.lerp(1.02, 0.72, h);
+        // Subtle Mie solar aureole & crisp specular sun lobe for brass/glass glints
+        const dotS = Math.max(0, dir.dot(sunDir));
+        const aureole = Math.pow(dotS, 6) * 0.45 + Math.pow(dotS, 64) * 3.8;
+        r += aureole * 1.05;
+        g += aureole * 0.94;
+        b += aureole * 0.76;
+        // Soft cloud-bank brightness bounce near lower sky band
+        const cloudBand = Math.exp(-Math.pow((dir.y - 0.16) / 0.11, 2));
+        r += cloudBand * 0.16;
+        g += cloudBand * 0.18;
+        b += cloudBand * 0.20;
+      } else {
+        // Deep oceanic bounce from below (cool teal-navy)
+        const d = Math.min(1, -dir.y * 2.2);
+        r = THREE.MathUtils.lerp(0.18, 0.02, d);
+        g = THREE.MathUtils.lerp(0.32, 0.08, d);
+        b = THREE.MathUtils.lerp(0.46, 0.18, d);
+      }
+      const idx = (y * W + x) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envRT = pmrem.fromEquirectangular(tex);
+  tex.dispose();
+  pmrem.dispose();
+  return envRT;
+}
 
 interface LightingPreset {
   ambientIntensity: number;
@@ -52,16 +116,16 @@ const CLOUD_RIG: LightingPreset = {
   hemiGroundColor: new THREE.Color("#7088a0"),
 };
 
-// Motivated afternoon sunlight + balanced sky/deep-sea fill for crisp architectural depth & clean white sails
+// One strong motivated sun + weak sky/deep-sea fill (true photographic bright/dark separation)
 const OCEAN_RIG: LightingPreset = {
-  ambientIntensity: 0.72,
-  ambientColor: new THREE.Color("#cbe4ff"),
-  dirIntensity: 2.55,
-  dirColor: new THREE.Color("#fff5e2"),
-  dirPosition: new THREE.Vector3(48, 76, 40),
-  hemiIntensity: 1.25,
-  hemiSkyColor: new THREE.Color("#cce6ff"),
-  hemiGroundColor: new THREE.Color("#5b88a8"),
+  ambientIntensity: 0.14,
+  ambientColor: new THREE.Color("#7aa0c8"),
+  dirIntensity: 3.35,
+  dirColor: new THREE.Color("#ffeed0"),
+  dirPosition: new THREE.Vector3(62, 54, 48),
+  hemiIntensity: 0.48,
+  hemiSkyColor: new THREE.Color("#8ab6e2"),
+  hemiGroundColor: new THREE.Color("#162c3d"),
 };
 
 function createMutablePreset(src: LightingPreset): LightingPreset {
@@ -82,15 +146,55 @@ const _scratchTarget: LightingPreset = createMutablePreset(SPACE_RIG);
 
 export function EnvironmentController({
   phaseInfoRef,
+  castShadows = true,
+  shadowMapSize = 1024,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   descentDistanceRef?: MutableRefObject<number>;
+  castShadows?: boolean;
+  shadowMapSize?: number;
 }) {
+  const { gl, scene } = useThree();
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
+  const sunTarget = useRef<THREE.Object3D | null>(null);
 
   const currentPreset = useRef<LightingPreset>(createMutablePreset(SPACE_RIG));
+
+  // Attach stable directional-light target so real sun-following shadows track the Sunny cleanly
+  useEffect(() => {
+    const t = new THREE.Object3D();
+    scene.add(t);
+    sunTarget.current = t;
+    if (dirRef.current) {
+      dirRef.current.target = t;
+    }
+    return () => {
+      scene.remove(t);
+      sunTarget.current = null;
+    };
+  }, [scene]);
+
+  // Mount real sky+sea PMREM environment map once for metallic/wood/glass/water PBR response
+  useEffect(() => {
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    try {
+      envRT = buildMaritimeEnvMap(gl);
+      scene.environment = envRT.texture;
+      if ("environmentIntensity" in scene) {
+        (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.46;
+      }
+    } catch {
+      // Safe fallback if FloatType RT unsupported
+    }
+    return () => {
+      if (envRT) {
+        if (scene.environment === envRT.texture) scene.environment = null;
+        envRT.dispose();
+      }
+    };
+  }, [gl, scene]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);
@@ -161,8 +265,18 @@ export function EnvironmentController({
     if (dirRef.current) {
       dirRef.current.intensity = c.dirIntensity;
       dirRef.current.color.copy(c.dirColor).lerp(warmKey,amount);
-      if(target===OCEAN_RIG) dirRef.current.position.copy(daylight.direction.value).multiplyScalar(100);
-      else dirRef.current.position.copy(c.dirPosition);
+      if (target===OCEAN_RIG && sunTarget.current) {
+        // Snap shadow frustum to texel grid around the ship to prevent shadow swimming
+        const shadowRange = 72;
+        const step = (2 * shadowRange) / shadowMapSize * 4;
+        const sx = Math.round(journeyManager.shipPosition.x / step) * step;
+        const sz = Math.round(journeyManager.shipPosition.z / step) * step;
+        sunTarget.current.position.set(sx, 0, sz);
+        sunTarget.current.updateMatrixWorld();
+        dirRef.current.position.set(sx, 0, sz).addScaledVector(daylight.direction.value, 160);
+      } else {
+        dirRef.current.position.copy(c.dirPosition);
+      }
     }
     if (hemiRef.current) {
       hemiRef.current.intensity = c.hemiIntensity;
@@ -174,7 +288,23 @@ export function EnvironmentController({
   return (
     <>
       <ambientLight ref={ambientRef} intensity={0.08} color="#0e1538" />
-      <directionalLight ref={dirRef} intensity={2.1} color="#ffffff" position={[20, 15, 10]} />
+      <directionalLight
+        ref={dirRef}
+        intensity={2.1}
+        color="#ffffff"
+        position={[20, 15, 10]}
+        castShadow={castShadows}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
+        shadow-camera-left={-72}
+        shadow-camera-right={72}
+        shadow-camera-top={72}
+        shadow-camera-bottom={-72}
+        shadow-camera-near={10}
+        shadow-camera-far={360}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.06}
+        shadow-radius={3}
+      />
       <hemisphereLight ref={hemiRef} intensity={0} color="#000000" groundColor="#000000" />
     </>
   );

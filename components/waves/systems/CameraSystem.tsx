@@ -284,7 +284,11 @@ export function CameraSystem({
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
       if (!reducedMotion) {
-        camera.rotateZ(Math.sin(t * Math.PI * 2) * Math.min(.047, Math.abs(spring.velocity) * .12));
+        // Subtle handheld maritime camera breathing (~0.1 deg, zero sickness)
+        const bt = (breathTimeRef.current += dt);
+        camera.rotateX(Math.sin(bt * 0.72) * 0.0014);
+        camera.rotateY(Math.cos(bt * 0.54) * 0.0016);
+        camera.rotateZ(Math.sin(t * Math.PI * 2) * Math.min(.047, Math.abs(spring.velocity) * .12) + Math.sin(bt * 0.95) * 0.0012);
         if (!orientation.current) orientation.current = camera.quaternion.clone();
         camera.quaternion.copy(orientation.current.slerp(camera.quaternion, 1 - Math.exp(-18 * dt)));
       } else orientation.current = null;

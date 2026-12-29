@@ -97,7 +97,11 @@ export function WorldController({
         reducedMotion={reducedMotion}
       />
 
-      <EnvironmentController phaseInfoRef={phaseInfoRef} />
+      <EnvironmentController
+        phaseInfoRef={phaseInfoRef}
+        castShadows={qualityBudget.tier !== "low"}
+        shadowMapSize={qualityBudget.tier === "high" ? 2048 : 1024}
+      />
 
       {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds */}
       <GlobeSystem reducedMotion={reducedMotion}
