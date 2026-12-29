@@ -624,7 +624,11 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
         return;
       }
       // Never shadow-map or cast shadows on huge island GLBs or alpha-cutout foliage (massive FPS win!)
-      const isFoliageOrClutter = /canopy|leaves|palm|grass|fern|plant|bush|flower|dais|butter|cornflower|cloud/i.test(child.name || "");
+      const childName = child.name || "";
+      const isFoliageOrClutter = /canopy|leaves|palm|grass|fern|plant|bush|flower|dais|butter|cornflower|cloud/i.test(childName);
+      if (/wild grasses|fern banks|plant0[123]/i.test(childName)) {
+        child.userData.skipMirror = true;
+      }
       child.receiveShadow = !isFoliageOrClutter && (isFooshaBot || isEggheadBot || name === "water7_cinematic" || name === "marineford_upgraded");
       child.castShadow = false;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -846,6 +850,10 @@ function CloudShelf({still}:{still:boolean}){
     }
     mesh.instanceMatrix.needsUpdate=true;
     mesh.computeBoundingSphere();
+    return ()=>{
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    };
   },[]);
   return <instancedMesh ref={ref} args={[undefined,undefined,74]}>
     <planeGeometry/>
@@ -877,7 +885,14 @@ function CloudShelf({still}:{still:boolean}){
 }
 
 function PearlDome(){
-  return <mesh position={[0,1,0]} scale={[29,26,29]}>
+  const meshRef=useRef<THREE.Mesh>(null);
+  React.useEffect(()=>()=>{
+    const m=meshRef.current;
+    if(!m)return;
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  },[]);
+  return <mesh ref={meshRef} position={[0,1,0]} scale={[29,26,29]}>
     <sphereGeometry args={[1,36,22,0,Math.PI*2,0,Math.PI*.55]}/>
     <shaderMaterial transparent depthWrite={false} vertexShader={`
       varying vec3 n,eye;

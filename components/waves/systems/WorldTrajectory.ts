@@ -28,7 +28,7 @@ export const SCALE_MODE: ScaleMode = "GAME";
 
 export const ISLAND_SCALE_RATIOS: Record<ScaleMode, Record<string, number>> = {
   GAME: {
-    home: 15.0,             // Foosha Village: 15× Sunny (~314.5 units wide)
+    home: 24.0,             // Foosha Village: 24× Sunny (~503.3 units wide — proud coastal village hero scale)
     loguetown: 30.0,        // Loguetown: 30× Sunny (~629.1 units wide)
     marineford: 60.0,       // Marineford: 60× Sunny (~1,258 units wide)
     "water-7": 70.0,        // Water 7: 70× Sunny (~1,468 units wide)
@@ -131,8 +131,8 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
   return [{id,start,mid,end,side,x:p.x-dir.z*side*reach,z:p.z+dir.x*side*reach,yaw}];
 });
 
-// Positioned cleanly behind the hero bay with wide open water on both departure AND return arcs
-export const homePort={id:"home",x:-95,z:-420,yaw:0};
+// Positioned cleanly behind the hero bay with wide open water (131 units clear ahead of Sunny)
+export const homePort={id:"home",x:-125,z:-535,yaw:0};
 export const coasts=[homePort,...ports].filter(p=>p.id!=="skypiea")
   .map(p=>new THREE.Vector3(p.x,p.z,geography[p.id].radius));
 

@@ -125,7 +125,7 @@ const loaderPromise = new Promise<THREE.Group>((resolve) => {
   if (typeof window === 'undefined') return;
   const loader = new GLTFLoader();
   const dracoLoader = new DRACOLoader();
-  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+  dracoLoader.setDecoderPath('/draco/');
   loader.setDRACOLoader(dracoLoader);
 
   loader.load('/models/red-poneglyph.glb', (gltf) => {

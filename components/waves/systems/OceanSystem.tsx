@@ -342,6 +342,7 @@ export function OceanSystem({
     // Guard reflection render pass when ocean is invisible OR fully obscured behind Prologue mist
     const origOnBeforeRender = water.onBeforeRender;
     let cachedTitleMesh: THREE.Object3D | undefined;
+    const mirrorHidden: THREE.Object3D[] = [];
     water.onBeforeRender = function (renderer, sc, cam, geo, mat, grp) {
       if (
         oceanAlphaRef.current <= 0.02 ||
@@ -356,12 +357,21 @@ export function OceanSystem({
       if (cachedTitleMesh && shouldReflect) {
         cachedTitleMesh.visible = true;
       }
+      mirrorHidden.length = 0;
+      sc.traverse((obj) => {
+        if (obj.visible && obj.userData?.skipMirror) {
+          obj.visible = false;
+          mirrorHidden.push(obj);
+        }
+      });
       const prevShadowAuto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       try {
         origOnBeforeRender.call(this, renderer, sc, cam, geo, mat, grp);
       } finally {
         renderer.shadowMap.autoUpdate = prevShadowAuto;
+        for (let i = 0; i < mirrorHidden.length; i++) mirrorHidden[i].visible = true;
+        mirrorHidden.length = 0;
         if (cachedTitleMesh) cachedTitleMesh.visible = false;
       }
     };

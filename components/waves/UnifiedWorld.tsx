@@ -66,6 +66,16 @@ export default React.memo(function UnifiedWorld({
 }: UnifiedWorldProps) {
   const { budget, effectiveReducedMotion } = useGraphicsQuality();
   const orientationPaused = useOrientationPaused();
+  const [tabHidden, setTabHidden] = React.useState(false);
+
+  useEffect(() => {
+    const onVis = () => setTabHidden(document.hidden);
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  const renderPaused = orientationPaused || tabHidden;
 
   const cameraConfig = useMemo(
     () => ({
@@ -120,11 +130,11 @@ export default React.memo(function UnifiedWorld({
           gl={glConfig}
           shadows={budget.tier !== "low"}
           dpr={budget.dpr}
-          frameloop={orientationPaused ? "never" : "always"}
+          frameloop={renderPaused ? "never" : "always"}
           resize={{ debounce: 90 }}
           onCreated={handleCreated}
         >
-          <CanvasOrientationSync paused={orientationPaused} />
+          <CanvasOrientationSync paused={renderPaused} />
           <WorldController
             progressRef={progressRef}
             sailingProgressRef={sailingProgressRef}
