@@ -8,6 +8,9 @@ import { ports, homePort, geography } from "./WorldTrajectory";
 import { useFrame } from "@react-three/fiber";
 import type { QualityBudget } from "./GraphicsQuality";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
+import { journeyManager } from "./JourneyManager";
+
+export const FOOSHA_GLB_PATH = "/models/ports/foosha_island.glb";
 
 type Spot = { id: string; x: number; z: number; yaw: number };
 const spots: Spot[] = [homePort, ...ports];
@@ -788,22 +791,27 @@ function PortModel({name,scale,position,turn=0,still=false}:{
       }
     }
   });
-  React.useEffect(()=>()=>{
-    if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
-    extraTex.forEach(t=>t.dispose());
-    model.traverse(m=>{
-      if(!(m instanceof THREE.Mesh)) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      mats.forEach(mat => mat.dispose());
-    });
-  },[model,mixer,extraTex]);
+  React.useEffect(()=>{
+    if(name==="foosha_island"){
+      journeyManager.setFooshaReady(true,false);
+    }
+    return ()=>{
+      if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
+      extraTex.forEach(t=>t.dispose());
+      model.traverse(m=>{
+        if(!(m instanceof THREE.Mesh)) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach(mat => mat.dispose());
+      });
+    };
+  },[model,mixer,extraTex,name]);
   return <primitive object={model} scale={scale} position={position} rotation-y={turn} dispose={null}/>;
 }
 
-class LocalFallback extends React.Component<{children:React.ReactNode;fallback:React.ReactNode;loadingFallback?:React.ReactNode}> {
+class LocalFallback extends React.Component<{children:React.ReactNode;fallback:React.ReactNode;loadingFallback?:React.ReactNode;onError?:()=>void}> {
   state={failed:false};
   static getDerivedStateFromError(){return {failed:true}}
-  componentDidCatch(error:Error){console.warn("Using the low-detail landmark",error.message)}
+  componentDidCatch(error:Error){console.warn("Using the low-detail landmark",error.message);this.props.onError?.();}
   render(){
     return this.state.failed?this.props.fallback:
       <React.Suspense fallback={this.props.loadingFallback !== undefined ? this.props.loadingFallback : this.props.fallback}>{this.props.children}</React.Suspense>;
@@ -994,6 +1002,22 @@ function Nearby({spot,phase,quality,still}:{
     const next=!active||d>1210+radius*2?0:d<detail?2:1;
     if(next!==lod)setLod(next);
   });
+  if(spot.id==="home"){
+    // Always keep the hero island mounted once Tier 2 starts (hidden while still in Space)
+    // so foosha_island.glb finishes decoding before MAIN_MENU opens — never an empty reef ring.
+    const errorFallback=<Landmark spot={spot} close={true} still={still}/>;
+    return (
+      <group visible={lod>0}>
+        <LocalFallback
+          fallback={errorFallback}
+          loadingFallback={null}
+          onError={()=>journeyManager.setFooshaReady(true,true)}
+        >
+          <Landmark spot={spot} close={lod===2 || lod===0} still={still} painted/>
+        </LocalFallback>
+      </group>
+    );
+  }
   if(!lod)return null;
   // Render the single authoritative model at both mid and close range so approaching
   // an island never swaps out an old procedural city for a second model.
@@ -1005,7 +1029,6 @@ function Nearby({spot,phase,quality,still}:{
 }
 
 const ALL_PORT_PRELOADS = [
-  "foosha_island",
   "water7_cinematic",
   "marineford_upgraded",
   "future",
@@ -1018,24 +1041,42 @@ const ALL_PORT_PRELOADS = [
 let backgroundPreloadStarted = false;
 
 export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {
-  // Staggered background preload so approaching or Bursting to any island is instant
+  // Staggered background preload only after hero Foosha Island is ready so distant GLBs
+  // never compete with the hero scene during startup.
   React.useEffect(()=>{
-    if(backgroundPreloadStarted)return;
-    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
-    if(connection?.saveData)return;
-    backgroundPreloadStarted=true;
-    const timers:ReturnType<typeof setTimeout>[]=[];
-    ALL_PORT_PRELOADS.forEach((file,i)=>{
+    const startBg = () => {
+      if(backgroundPreloadStarted)return;
+      const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
+      if(connection?.saveData)return;
+      backgroundPreloadStarted=true;
+      ALL_PORT_PRELOADS.forEach((file,i)=>{
+        timers.push(setTimeout(()=>{
+          try{
+            useGLTF.preload("/models/ports/"+file+".glb","/draco/");
+          }catch{}
+        },600+i*900));
+      });
       timers.push(setTimeout(()=>{
-        try{
-          useGLTF.preload("/models/ports/"+file+".glb","/draco/");
-        }catch{}
-      },1200+i*900));
-    });
-    timers.push(setTimeout(()=>{
-      try{useTexture.preload("/models/ports/marine.webp");}catch{}
-    },2600));
-    return ()=>{timers.forEach(clearTimeout)};
+        try{useTexture.preload("/models/ports/marine.webp");}catch{}
+      },2000));
+    };
+    const timers:ReturnType<typeof setTimeout>[]=[];
+    let unsub:(()=>void)|undefined;
+    if(journeyManager.fooshaReady){
+      startBg();
+    }else{
+      unsub=journeyManager.subscribeReadiness(s=>{
+        if(s.fooshaReady){
+          startBg();
+          unsub?.();
+          unsub=undefined;
+        }
+      });
+    }
+    return ()=>{
+      unsub?.();
+      timers.forEach(clearTimeout);
+    };
   },[]);
   return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} {...props}/>)}</>;
 }

@@ -11,6 +11,7 @@ import {
 } from "./JourneyManager";
 import { graphicsQuality } from "./GraphicsQuality";
 import { SUNNY_GLB_PATH } from "./SunnySystem";
+import { FOOSHA_GLB_PATH } from "./IslandSystem";
 import { TITLE_REFLECTION_PATH } from "./ReflectionTextSystem";
 import { audioManager } from "@/lib/audio/AudioManager";
 
@@ -59,7 +60,12 @@ export function JourneyOrchestrator({
     onEnableTier2();
 
     try {
-      useGLTF.preload(SUNNY_GLB_PATH);
+      useGLTF.preload(SUNNY_GLB_PATH, "/draco/");
+    } catch {
+      // Suspense handles load
+    }
+    try {
+      useGLTF.preload(FOOSHA_GLB_PATH, "/draco/");
     } catch {
       // Suspense handles load
     }
@@ -75,10 +81,11 @@ export function JourneyOrchestrator({
     if (!readiness.earthReady || orientationPaused) return;
     const timer = setTimeout(() => {
       if (!journeyManager.sunnyReady) journeyManager.setSunnyReady(true, true);
+      if (!journeyManager.fooshaReady) journeyManager.setFooshaReady(true, true);
       if (!journeyManager.oceanReady) journeyManager.setOceanReady(true);
       if (!journeyManager.titleReady) journeyManager.setTitleReady(true);
       if (!journeyManager.shadersReady) journeyManager.setShadersReady(true);
-    }, 9000);
+    }, 12000);
     return () => clearTimeout(timer);
   }, [readiness.earthReady, orientationPaused]);
 
@@ -87,6 +94,7 @@ export function JourneyOrchestrator({
     if (
       !readiness.earthReady ||
       !readiness.sunnyReady ||
+      !readiness.fooshaReady ||
       !readiness.oceanReady ||
       !readiness.titleReady ||
       shaderWarmupStarted.current
@@ -127,6 +135,7 @@ export function JourneyOrchestrator({
   }, [
     readiness.earthReady,
     readiness.sunnyReady,
+    readiness.fooshaReady,
     readiness.oceanReady,
     readiness.titleReady,
     gl,

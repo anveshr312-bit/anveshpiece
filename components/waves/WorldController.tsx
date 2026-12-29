@@ -123,6 +123,7 @@ export function WorldController({
         <Tier2ErrorBoundary
           onError={() => {
             journeyManager.setSunnyReady(true, true);
+            journeyManager.setFooshaReady(true, true);
             journeyManager.setTitleReady(true);
             journeyManager.setOceanReady(true);
           }}
