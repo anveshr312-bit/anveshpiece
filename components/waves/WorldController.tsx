@@ -15,19 +15,23 @@ import { JourneyOrchestrator } from "./systems/JourneyOrchestrator";
 import { QualityBudget } from "./systems/GraphicsQuality";
 import { WorldPhase, PhaseInfo, computeWorldPhase } from "./systems/WorldPhase";
 import { journeyManager } from "./systems/JourneyManager";
+import { recordPerfError } from "@/components/debug/PerfOverlay";
+import { PerfSampler } from "@/components/debug/PerfSampler";
 
-class Tier2ErrorBoundary extends React.Component<
-  { children: React.ReactNode; onError?: () => void },
+class SystemErrorBoundary extends React.Component<
+  { name: string; children: React.ReactNode; onError?: () => void },
   { hasError: boolean }
 > {
-  constructor(props: { children: React.ReactNode; onError?: () => void }) {
+  constructor(props: { name: string; children: React.ReactNode; onError?: () => void }) {
     super(props);
     this.state = { hasError: false };
   }
   static getDerivedStateFromError() {
     return { hasError: true };
   }
-  componentDidCatch() {
+  componentDidCatch(err: Error) {
+    recordPerfError();
+    console.warn(`[3D:${this.props.name}] isolated failure`, err?.message || err);
     this.props.onError?.();
   }
   render() {
@@ -79,78 +83,108 @@ export function WorldController({
 
   return (
     <>
-      <JourneyOrchestrator
-        progressRef={progressRef}
-        sailingProgressRef={sailingProgressRef}
-        reducedMotion={reducedMotion}
-        onEnableTier2={handleEnableTier2}
-        onMistExitComplete={onMistExitComplete}
-      />
+      <PerfSampler />
 
-      <CameraSystem
-        progressRef={progressRef}
-        sailingProgressRef={sailingProgressRef}
-        isFreeRoam={isFreeRoam}
-        descentDistanceRef={descentDistanceRef}
-        velocityRef={velocityRef}
-        phaseInfoRef={phaseInfoRef}
-        reducedMotion={reducedMotion}
-      />
+      <SystemErrorBoundary name="orchestrator">
+        <JourneyOrchestrator
+          progressRef={progressRef}
+          sailingProgressRef={sailingProgressRef}
+          reducedMotion={reducedMotion}
+          onEnableTier2={handleEnableTier2}
+          onMistExitComplete={onMistExitComplete}
+        />
+      </SystemErrorBoundary>
 
-      <EnvironmentController
-        phaseInfoRef={phaseInfoRef}
-        castShadows={qualityBudget.tier !== "low"}
-        shadowMapSize={1024}
-      />
+      <SystemErrorBoundary name="camera">
+        <CameraSystem
+          progressRef={progressRef}
+          sailingProgressRef={sailingProgressRef}
+          isFreeRoam={isFreeRoam}
+          descentDistanceRef={descentDistanceRef}
+          velocityRef={velocityRef}
+          phaseInfoRef={phaseInfoRef}
+          reducedMotion={reducedMotion}
+        />
+      </SystemErrorBoundary>
 
-      {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds */}
-      <GlobeSystem reducedMotion={reducedMotion}
-        phaseInfoRef={phaseInfoRef}
-        segments={qualityBudget.globeSegments}
-        anisotropy={qualityBudget.anisotropy}
-      />
-      <SkySystem still={reducedMotion} rays={qualityBudget.tier==="high" && !reducedMotion} phaseInfoRef={phaseInfoRef} starsCount={qualityBudget.starsCount} />
-      <CloudSystem reducedMotion={reducedMotion}
-        phaseInfoRef={phaseInfoRef}
-        sailingProgressRef={sailingProgressRef}
-        velocityRef={velocityRef}
-        maxSegments={qualityBudget.cloudSegments}
-        oceanCloudDensity={qualityBudget.oceanCloudDensity}
-      />
+      <SystemErrorBoundary name="environment">
+        <EnvironmentController
+          phaseInfoRef={phaseInfoRef}
+          castShadows={qualityBudget.shadows}
+          shadowMapSize={1024}
+          enableEnvMap={qualityBudget.envMap}
+        />
+      </SystemErrorBoundary>
+
+      {/* Tier 1: Space Globe, Stars, DaySky & Descent Clouds (each isolated in error boundary) */}
+      <SystemErrorBoundary name="globe" onError={() => journeyManager.setEarthReady(true, true)}>
+        <GlobeSystem
+          reducedMotion={reducedMotion}
+          phaseInfoRef={phaseInfoRef}
+          segments={qualityBudget.globeSegments}
+          anisotropy={qualityBudget.anisotropy}
+        />
+      </SystemErrorBoundary>
+      <SystemErrorBoundary name="sky">
+        <SkySystem
+          still={reducedMotion}
+          rays={qualityBudget.godRays && !reducedMotion}
+          phaseInfoRef={phaseInfoRef}
+          starsCount={qualityBudget.starsCount}
+        />
+      </SystemErrorBoundary>
+      <SystemErrorBoundary name="clouds">
+        <CloudSystem
+          reducedMotion={reducedMotion}
+          phaseInfoRef={phaseInfoRef}
+          sailingProgressRef={sailingProgressRef}
+          velocityRef={velocityRef}
+          maxSegments={qualityBudget.cloudSegments}
+          oceanCloudDensity={qualityBudget.oceanCloudDensity}
+        />
+      </SystemErrorBoundary>
 
       {/* Tier 2: Progressive Hero Ocean, Sunny & Reflected Title */}
       {tier2Enabled && (
-        <Tier2ErrorBoundary
-          onError={() => {
-            journeyManager.setSunnyReady(true, true);
-            journeyManager.setFooshaReady(true, true);
-            journeyManager.setTitleReady(true);
-            journeyManager.setOceanReady(true);
-          }}
-        >
-          <IslandSystem phase={phaseInfoRef} quality={qualityBudget} still={reducedMotion} />
-          <OceanSystem
-            isFreeRoam={isFreeRoam}
-            phaseInfoRef={phaseInfoRef}
-            velocityRef={velocityRef}
-            waterResolution={qualityBudget.waterResolution}
-            anisotropy={qualityBudget.anisotropy}
-            reducedMotion={reducedMotion}
-          />
-          <React.Suspense fallback={null}>
-            <SunnySystem
+        <>
+          <SystemErrorBoundary name="islands" onError={() => journeyManager.setFooshaReady(true, true)}>
+            <IslandSystem phase={phaseInfoRef} quality={qualityBudget} still={reducedMotion} />
+          </SystemErrorBoundary>
+          <SystemErrorBoundary name="ocean" onError={() => journeyManager.setOceanReady(true)}>
+            <OceanSystem
+              isFreeRoam={isFreeRoam}
               phaseInfoRef={phaseInfoRef}
-              sailingProgressRef={sailingProgressRef}
+              velocityRef={velocityRef}
+              waterResolution={qualityBudget.waterResolution}
+              anisotropy={qualityBudget.anisotropy}
               reducedMotion={reducedMotion}
-              anisotropy={qualityBudget.anisotropy}
+              tier={qualityBudget.tier}
+              mirrorEveryNFrames={qualityBudget.mirrorEveryNFrames}
             />
-            <ReflectionTextSystem
-              phaseInfoRef={phaseInfoRef}
-              sailingProgressRef={sailingProgressRef}
-              anisotropy={qualityBudget.anisotropy}
-            />
-          </React.Suspense>
-        </Tier2ErrorBoundary>
+          </SystemErrorBoundary>
+          <SystemErrorBoundary name="sunny" onError={() => journeyManager.setSunnyReady(true, true)}>
+            <React.Suspense fallback={null}>
+              <SunnySystem
+                phaseInfoRef={phaseInfoRef}
+                sailingProgressRef={sailingProgressRef}
+                reducedMotion={reducedMotion}
+                anisotropy={qualityBudget.anisotropy}
+                enableShadows={qualityBudget.shadows}
+                enableParticles={qualityBudget.particles}
+              />
+            </React.Suspense>
+          </SystemErrorBoundary>
+          <SystemErrorBoundary name="reflection-title" onError={() => journeyManager.setTitleReady(true)}>
+            <React.Suspense fallback={null}>
+              <ReflectionTextSystem
+                phaseInfoRef={phaseInfoRef}
+                sailingProgressRef={sailingProgressRef}
+                anisotropy={qualityBudget.anisotropy}
+                tier={qualityBudget.tier}
+              />
+            </React.Suspense>
+          </SystemErrorBoundary>
+        </>
       )}
     </>
   );

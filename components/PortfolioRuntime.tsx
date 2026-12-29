@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { ShipStateProvider } from "@/components/3d/ShipStateManager";
-import { WorldPhase } from "@/components/waves/systems/WorldPhase";
 import { ThematicHUD } from "@/components/ui/ThematicHUD";
 import { NauticalScrollBar } from "@/components/ui/NauticalScrollBar";
 
@@ -25,6 +24,12 @@ import { hasValidContinueProgress } from "@/lib/journey/voyageStorage";
 import { audioManager } from "@/lib/audio/AudioManager";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { mobileViewportController } from "@/lib/viewport/orientationController";
+import { graphicsQuality } from "@/components/waves/systems/GraphicsQuality";
+import { PerfOverlay } from "@/components/debug/PerfOverlay";
+const Portfolio2DFallback = dynamic(
+  () => import("@/components/fallback/Portfolio2DFallback").then((m) => m.Portfolio2DFallback),
+  { ssr: false }
+);
 
 // The menu and its options panel aren't needed to draw the loading shell.
 const MainMenu = dynamic(() => import("@/components/menu/MainMenu").then(m => m.MainMenu), {
@@ -108,6 +113,11 @@ export function PortfolioRuntime() {
   const [isChartOpen, setIsChartOpen] = useState(false);
   const [hasScrolledOnce, setHasScrolledOnce] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
+  const [slowFallback2D, setSlowFallback2D] = useState(false);
+
+  useEffect(() => {
+    return graphicsQuality.subscribeFallback((v) => setSlowFallback2D(v));
+  }, []);
 
   const journeyPhase = useJourneyPhase();
   const readiness = useJourneyReadiness();
@@ -528,40 +538,43 @@ export function PortfolioRuntime() {
     handleReturnToMenu,
   ]);
 
-  const handlePhaseChange = useCallback((_phase: WorldPhase, _progress: number) => {
+  const handlePhaseChange = useCallback(() => {
     // Phase tracked cleanly inside WorldController
   }, []);
 
-  const hasWebglFailure = Boolean(readiness.webglError);
+  const hasWebglFailure = Boolean(readiness.webglError) || slowFallback2D;
+
+  if (hasWebglFailure) {
+    return (
+      <>
+        <PerfOverlay />
+        <Portfolio2DFallback
+          reason={
+            slowFallback2D
+              ? "Switched to 2D chart after sustained <20 FPS in Lite mode."
+              : readiness.webglError || "WebGL graphics unavailable on this browser."
+          }
+          onRetry3D={() => {
+            setSlowFallback2D(false);
+            journeyManager.setWebglError(null);
+            graphicsQuality.setQualityMode("lite");
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <ShipStateProvider>
+      <PerfOverlay />
       <ThematicHUD />
 
-      {hasWebglFailure ? (
-        <div
-          className="fixed inset-0 z-15 flex flex-col items-end justify-center px-10 pointer-events-none"
-          style={{
-            background:
-              "linear-gradient(180deg, #0b2238 0%, #103d70 42%, #1763a2 78%, #248bc2 100%)",
-          }}
-        >
-          <div className="max-w-md text-right text-[#F4E8D0]/85 font-serif">
-            <img
-              src="/images/optimized/title-reflection-v1.webp"
-              alt="Anvesh"
-              className="w-72 md:w-96 ml-auto opacity-90 mb-4"
-            />
-            <p className="text-sm font-ui tracking-[0.12em] uppercase text-[#DCE1DD]/75">
-              3D Ocean Renderer Unavailable — Menu Mode Active
-            </p>
-          </div>
-        </div>
-      ) : worldMounted ? (
+      {worldMounted ? (
         <UnifiedWorld
           progressRef={progressRef}
           sailingProgressRef={sailingProgressRef}
           isFreeRoam={false}
+          pausedByPanel={isChartOpen || isEncounterOpen || isPrologueActive}
           onPhaseChange={handlePhaseChange}
           onMistExitComplete={handleMistExitComplete}
         />

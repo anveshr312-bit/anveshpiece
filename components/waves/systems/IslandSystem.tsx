@@ -11,7 +11,20 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager } from "./JourneyManager";
 
 export const FOOSHA_GLB_PATH = "/models/ports/foosha_botanical.glb";
+export const FOOSHA_LITE_GLB_PATH = "/models/ports/foosha_botanical-lite.glb";
 export const EGGHEAD_GLB_PATH = "/models/ports/egghead_botanical.glb";
+
+const LITE_AVAILABLE = new Set([
+  "foosha_botanical",
+  "egghead_botanical",
+  "water7_cinematic",
+  "marineford_upgraded",
+  "logue",
+]);
+
+function resolvePortGlbName(baseName: string, tier?: string): string {
+  return tier === "lite" && LITE_AVAILABLE.has(baseName) ? `${baseName}-lite` : baseName;
+}
 
 // Exclude baked dome/sea/sky helper meshes from rendering AND Box3 land normalization.
 // Also cull sub-pixel wildflower/blade-of-grass scatter on Foosha from afar (~44K tris × 2 passes!).
@@ -613,8 +626,10 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
     const copy=scene.clone();
     const animatedFlows:Array<{mat:THREE.MeshStandardMaterial;tex:THREE.Texture;kind:"falls"|"foam"}>=[];
     const extraTex:THREE.Texture[]=[];
-    const isFooshaBot = name === "foosha_botanical";
-    const isEggheadBot = name === "egghead_botanical";
+    const isFooshaBot = name.startsWith("foosha_botanical");
+    const isEggheadBot = name.startsWith("egghead_botanical");
+    const isWater7 = name.startsWith("water7_cinematic");
+    const isMarineford = name.startsWith("marineford_upgraded");
     const skipRe = isFooshaBot ? FOOSHA_SKIP_MESH_RE : isEggheadBot ? EGGHEAD_SKIP_MESH_RE : undefined;
 
     copy.traverse(child=>{
@@ -629,13 +644,17 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
       if (/wild grasses|fern banks|plant0[123]/i.test(childName)) {
         child.userData.skipMirror = true;
       }
-      child.receiveShadow = !isFoliageOrClutter && (isFooshaBot || isEggheadBot || name === "water7_cinematic" || name === "marineford_upgraded");
+      child.receiveShadow = !isFoliageOrClutter && (isFooshaBot || isEggheadBot || isWater7 || isMarineford);
       child.castShadow = false;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       const cloned = mats.map(raw => {
         const mat = raw.clone();
         const mn = (mat.name || "").toLowerCase();
         if (mat.name && mat.name.includes("Aerial perspective")) {
+          child.visible = false;
+        }
+        // Also hide baked sky/sea/cloud helpers by material name (catches joined/renamed meshes in -lite GLBs)
+        if (isFooshaBot && /jiaban03_sky|yrd_ykt_water|3v3_skybox|skybox_sun/i.test(mn)) {
           child.visible = false;
         }
         if (mat.map) {
@@ -650,7 +669,7 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
           mat.normalMap.wrapS = THREE.RepeatWrapping;
           mat.normalMap.wrapT = THREE.RepeatWrapping;
         }
-        if (mat.isMeshStandardMaterial && name === "marineford_upgraded") {
+        if (mat.isMeshStandardMaterial && isMarineford) {
           mat.envMapIntensity = 0.68;
           if (mn.includes("leaves")) {
             mat.side = THREE.DoubleSide;
@@ -676,7 +695,7 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
           mat.needsUpdate = true;
           return mat;
         }
-        if (mat.isMeshStandardMaterial && name === "water7_cinematic") {
+        if (mat.isMeshStandardMaterial && isWater7) {
           mat.envMapIntensity = 0.68;
           const mraw = mat.name || "";
           const hasVcolAttr = !!child.geometry.getAttribute("color");
@@ -789,7 +808,7 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
     }
   });
   React.useEffect(()=>{
-    if(name==="foosha_botanical"){
+    if(name==="foosha_botanical" || name==="foosha_botanical-lite"){
       journeyManager.setFooshaReady(true,false);
     }
     return ()=>{
@@ -915,14 +934,14 @@ function PearlDome(){
   </mesh>;
 }
 
-function HarborModels({id,still}:{id:string;still:boolean}){
+function HarborModels({id,still,tier}:{id:string;still:boolean;tier?:string}){
   const targetWidth = geography[id]?.targetWidth;
   switch(id){
-    case "home":return <PortModel name="foosha_botanical" targetWidth={targetWidth} position={[0,0,0]} turn={.20} still={still}/>;
-    case "water-7":return <PortModel name="water7_cinematic" targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
-    case "marineford":return <PortModel name="marineford_upgraded" targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
-    case "egghead":return <PortModel name="egghead_botanical" targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
-    case "loguetown":return <PortModel name="logue" targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
+    case "home":return <PortModel name={resolvePortGlbName("foosha_botanical", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={.20} still={still}/>;
+    case "water-7":return <PortModel name={resolvePortGlbName("water7_cinematic", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
+    case "marineford":return <PortModel name={resolvePortGlbName("marineford_upgraded", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
+    case "egghead":return <PortModel name={resolvePortGlbName("egghead_botanical", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
+    case "loguetown":return <PortModel name={resolvePortGlbName("logue", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
     case "skypiea":return <>
       <PortModel name="shandora" scale={1.15} position={[-12,115,-8]} still={still}/>
       <PortModel name="angel" scale={3.1} position={[120,104,35]} still={still}/>
@@ -952,7 +971,7 @@ function MarineSign() {
   </group>;
 }
 
-function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;still:boolean;painted?:boolean}) {
+function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spot;close:boolean;still:boolean;painted?:boolean;tier?:string;particles?:boolean}) {
   const batches=useMemo(()=>{
     const v=new Village(close,geography[spot.id].scale);
     if(painted)scenery(v,spot.id);
@@ -967,27 +986,27 @@ function Landmark({spot,close,still,painted=false}:{spot:Spot;close:boolean;stil
     return Array.from(v.batches);
   },[spot,close,painted]);
   const g = geography[spot.id];
-  return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw} scale={painted ? 1 : g.scale}>
-    {painted && <HarborModels id={spot.id} still={still}/>}
-    {painted && spot.id==="skypiea" && <CloudShelf still={still}/>}
+  return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw} scale={painted ? 1 : g.scale} userData={{isIslandRoot:true}}>
+    {painted && <HarborModels id={spot.id} still={still} tier={tier}/>}
+    {painted && particles && spot.id==="skypiea" && <CloudShelf still={still}/>}
     {painted && spot.id==="fishman-island" && <PearlDome/>}
     {!painted && spot.id==="marineford" && <LocalFallback fallback={null}><MarineSign/></LocalFallback>}
     {!painted && batches.length>0 && batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts} still={still} detailed={close}/>)}
-    {close && spot.id==="water-7" &&
+    {particles && close && spot.id==="water-7" &&
       <LocalFallback fallback={null}><NewsCooFlock count={3} still={still} parentScale={1} baseHeight={g.height*0.88} radius={g.radius*0.82}/></LocalFallback>}
-    {close && spot.id==="marineford" &&
+    {particles && close && spot.id==="marineford" &&
       <LocalFallback fallback={null}><NewsCooFlock count={2} still={still} parentScale={1} baseHeight={g.height*0.92} radius={g.radius*0.85}/></LocalFallback>}
-    {close && spot.id==="loguetown" &&
+    {particles && close && spot.id==="loguetown" &&
       <LocalFallback fallback={null}><NewsCooFlock count={2} still={still} parentScale={1} baseHeight={g.height*1.15} radius={g.radius*0.78}/></LocalFallback>}
     {spot.id==="home" && <>
       {!painted && <Windmill x={-12} still={still}/>}
-      {painted?<LocalFallback fallback={null}><NewsCooFlock count={3} still={still} parentScale={1} baseHeight={g.height*0.95} radius={g.radius*0.82}/></LocalFallback>:<Windmill x={12} still={still}/>}
+      {painted?(particles?<LocalFallback fallback={null}><NewsCooFlock count={3} still={still} parentScale={1} baseHeight={g.height*0.95} radius={g.radius*0.82}/></LocalFallback>:null):<Windmill x={12} still={still}/>}
     </>}
   </group>;
 }
 
-// A rapid Burst can cross the detail threshold in one frame. Warm just
-// the next stop during the preceding encounter, without mounting its meshes.
+// A rapid Burst can cross the detail threshold in one frame. Warm ONLY the
+// next port during idle time, strictly on medium/high tiers (never low/lite!).
 const onward:Record<string,string[]> = {
   home:["water7_cinematic"], "lost-navigation":["water7_cinematic"], "water-7":["marineford_upgraded"],
   marineford:["egghead_botanical"], egghead:["logue"], loguetown:["shandora","angel"], skypiea:["coral"]
@@ -999,29 +1018,72 @@ function Nearby({spot,phase,quality,still}:{
   spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;
 }) {
   const [lod,setLod]=useState(0);
+  const idleRef = useRef<number | null>(null);
+  const wasMountedRef = useRef(false);
+
+  // Load ONLY the next port during idle time, strictly on medium/high tiers (no preloading in low/lite)
   React.useEffect(()=>{
-    if(lod<1)return;
+    if(lod<1 || !quality.allowPortPreload)return;
     const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
     if(connection?.saveData)return;
-    if(spot.id==="water-7")useTexture.preload("/models/ports/marine.webp");
-    for(const file of onward[spot.id]??[]){
-      useGLTF.preload("/models/ports/"+file+".glb","/draco/");
+    const schedule = () => {
+      if(spot.id==="water-7")useTexture.preload("/models/ports/marine.webp");
+      for(const file of onward[spot.id]??[]){
+        useGLTF.preload("/models/ports/"+file+".glb","/draco/");
+      }
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if(typeof w.requestIdleCallback === "function"){
+      idleRef.current = w.requestIdleCallback(schedule, { timeout: 2000 });
+      return () => {
+        if(idleRef.current !== null && typeof w.cancelIdleCallback === "function"){
+          w.cancelIdleCallback(idleRef.current);
+          idleRef.current = null;
+        }
+      };
     }
-  },[lod,spot]);
+    const tid = window.setTimeout(schedule, 600);
+    return () => window.clearTimeout(tid);
+  },[lod,spot,quality.allowPortPreload]);
+
+  // Dispose far non-home port caches when exiting range on low/lite devices to bound RAM/heap
+  React.useEffect(()=>{
+    if(lod > 0){
+      wasMountedRef.current = true;
+      return;
+    }
+    if(wasMountedRef.current && spot.id !== "home" && (quality.tier === "low" || quality.tier === "lite")){
+      wasMountedRef.current = false;
+      const baseMap:Record<string,string> = {
+        "water-7":"water7_cinematic",
+        marineford:"marineford_upgraded",
+        egghead:"egghead_botanical",
+        loguetown:"logue",
+      };
+      const base = baseMap[spot.id];
+      if(base){
+        try{ useGLTF.clear("/models/ports/"+resolvePortGlbName(base, quality.tier)+".glb"); }catch{}
+      }
+    }
+  },[lod,spot.id,quality.tier]);
+
   useFrame(({camera})=>{
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
     const radius=geography[spot.id].radius;
-    const detail=radius*3.8+(quality.tier==="low"?400:650);
+    const detail=radius*3.8+(quality.tier==="low"||quality.tier==="lite"?350:650);
     // Keep only the active nearby island mounted so multi-million-tri cities never pile onto one frame
-    const farVis=spot.id==="egghead"?radius*4.8+900:radius*3.4+750;
+    const farVis=spot.id==="egghead"?radius*5.4+900:radius*3.4+750;
     const next=!active||d>farVis?0:d<detail?2:1;
     if(next!==lod)setLod(next);
   });
   if(spot.id==="home"){
     // Always keep the hero island mounted once Tier 2 starts (hidden while still in Space)
-    // so foosha_botanical.glb finishes decoding before MAIN_MENU opens — never an empty reef ring.
-    const errorFallback=<Landmark spot={spot} close={true} still={still}/>;
+    // so foosha_botanical(-lite).glb finishes decoding before MAIN_MENU opens — never an empty reef ring.
+    const errorFallback=<Landmark spot={spot} close={true} still={still} tier={quality.tier} particles={quality.particles}/>;
     return (
       <group visible={lod>0}>
         <LocalFallback
@@ -1029,70 +1091,20 @@ function Nearby({spot,phase,quality,still}:{
           loadingFallback={null}
           onError={()=>journeyManager.setFooshaReady(true,true)}
         >
-          <Landmark spot={spot} close={lod===2 || lod===0} still={still} painted/>
+          <Landmark spot={spot} close={lod===2 || lod===0} still={still} painted tier={quality.tier} particles={quality.particles}/>
         </LocalFallback>
       </group>
     );
   }
   if(!lod)return null;
-  // Render the single authoritative model at both mid and close range so approaching
-  // an island never swaps out an old procedural city for a second model.
   if(PAINTED_IDS.has(spot.id)){
-    const errorFallback=<Landmark spot={spot} close={lod===2} still={still}/>;
-    return <LocalFallback fallback={errorFallback} loadingFallback={null}><Landmark spot={spot} close={lod===2} still={still} painted/></LocalFallback>;
+    const errorFallback=<Landmark spot={spot} close={lod===2} still={still} tier={quality.tier} particles={quality.particles}/>;
+    return <LocalFallback fallback={errorFallback} loadingFallback={null}><Landmark spot={spot} close={lod===2} still={still} painted tier={quality.tier} particles={quality.particles}/></LocalFallback>;
   }
-  return <Landmark spot={spot} close={lod===2} still={still}/>;
+  return <Landmark spot={spot} close={lod===2} still={still} tier={quality.tier} particles={quality.particles}/>;
 }
 
-const ALL_PORT_PRELOADS = [
-  "water7_cinematic",
-  "marineford_upgraded",
-  "egghead_botanical",
-  "logue",
-  "shandora",
-  "angel",
-  "coral",
-];
-
-let backgroundPreloadStarted = false;
-
 export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {
-  // Staggered background preload only after hero Foosha Island is ready so distant GLBs
-  // never compete with the hero scene during startup.
-  React.useEffect(()=>{
-    const startBg = () => {
-      if(backgroundPreloadStarted)return;
-      const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
-      if(connection?.saveData)return;
-      backgroundPreloadStarted=true;
-      ALL_PORT_PRELOADS.forEach((file,i)=>{
-        timers.push(setTimeout(()=>{
-          try{
-            useGLTF.preload("/models/ports/"+file+".glb","/draco/");
-          }catch{}
-        },2600+i*2400));
-      });
-      timers.push(setTimeout(()=>{
-        try{useTexture.preload("/models/ports/marine.webp");}catch{}
-      },4200));
-    };
-    const timers:ReturnType<typeof setTimeout>[]=[];
-    let unsub:(()=>void)|undefined;
-    if(journeyManager.fooshaReady){
-      startBg();
-    }else{
-      unsub=journeyManager.subscribeReadiness(s=>{
-        if(s.fooshaReady){
-          startBg();
-          unsub?.();
-          unsub=undefined;
-        }
-      });
-    }
-    return ()=>{
-      unsub?.();
-      timers.forEach(clearTimeout);
-    };
-  },[]);
+  // No mass background port preloading — each port warms only the single next port during idle time.
   return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} {...props}/>)}</>;
 }

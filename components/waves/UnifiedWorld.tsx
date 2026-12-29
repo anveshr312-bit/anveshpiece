@@ -6,13 +6,15 @@ import * as THREE from "three";
 import { WorldController } from "./WorldController";
 import { WorldPhase } from "./systems/WorldPhase";
 import { SCALE_MODE } from "./systems/WorldTrajectory";
-import { useGraphicsQuality } from "./systems/GraphicsQuality";
+import { useGraphicsQuality, graphicsQuality } from "./systems/GraphicsQuality";
 import { journeyManager, useOrientationPaused } from "./systems/JourneyManager";
+import { recordContextLost } from "@/components/debug/PerfOverlay";
 
 interface UnifiedWorldProps {
   progressRef: React.MutableRefObject<number>;
   sailingProgressRef: React.MutableRefObject<number>;
   isFreeRoam: boolean;
+  pausedByPanel?: boolean;
   onPhaseChange?: (phase: WorldPhase, progress: number) => void;
   onMistExitComplete?: (progress: number) => void;
 }
@@ -57,10 +59,29 @@ function CanvasOrientationSync({ paused }: { paused: boolean }) {
   return null;
 }
 
+function FrameCapDriver({ fpsCap, active }: { fpsCap: number; active: boolean }) {
+  const { invalidate } = useThree();
+  useEffect(() => {
+    if (!active || fpsCap <= 0) return;
+    const ms = Math.max(16, Math.round(1000 / fpsCap));
+    let timer: number | null = null;
+    const tick = () => {
+      invalidate();
+      timer = window.setTimeout(tick, ms);
+    };
+    tick();
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [fpsCap, active, invalidate]);
+  return null;
+}
+
 export default React.memo(function UnifiedWorld({
   progressRef,
   sailingProgressRef,
   isFreeRoam,
+  pausedByPanel = false,
   onPhaseChange,
   onMistExitComplete,
 }: UnifiedWorldProps) {
@@ -75,7 +96,8 @@ export default React.memo(function UnifiedWorld({
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  const renderPaused = orientationPaused || tabHidden;
+  const renderPaused = orientationPaused || tabHidden || pausedByPanel;
+  const isLite = budget.tier === "lite";
 
   const cameraConfig = useMemo(
     () => ({
@@ -88,24 +110,26 @@ export default React.memo(function UnifiedWorld({
 
   const glConfig = useMemo(
     () => ({
-      antialias: true,
+      antialias: budget.antialias,
       powerPreference: "high-performance" as const,
       alpha: false,
       toneMapping: THREE.ACESFilmicToneMapping,
       toneMappingExposure: 0.88,
     }),
-    []
+    [budget.antialias]
   );
 
   const handleCreated = useCallback((state: RootState) => {
     state.gl.outputColorSpace = THREE.SRGBColorSpace;
-    state.gl.shadowMap.enabled = true;
+    state.gl.shadowMap.enabled = budget.shadows;
     state.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    graphicsQuality.setRendererCaps(state.gl.getContext());
     const canvas = state.gl.domElement;
     canvas.addEventListener(
       "webglcontextlost",
       (e) => {
         e.preventDefault();
+        recordContextLost();
         journeyManager.setWebglError("WebGL graphics context was lost.");
       },
       false
@@ -117,7 +141,7 @@ export default React.memo(function UnifiedWorld({
       },
       false
     );
-  }, []);
+  }, [budget.shadows]);
 
   return (
     <div
@@ -128,13 +152,14 @@ export default React.memo(function UnifiedWorld({
         <Canvas
           camera={cameraConfig}
           gl={glConfig}
-          shadows={budget.tier !== "low"}
+          shadows={budget.shadows}
           dpr={budget.dpr}
-          frameloop={renderPaused ? "never" : "always"}
+          frameloop={renderPaused ? "never" : isLite ? "demand" : "always"}
           resize={{ debounce: 90 }}
           onCreated={handleCreated}
         >
           <CanvasOrientationSync paused={renderPaused} />
+          <FrameCapDriver fpsCap={budget.fpsCap} active={!renderPaused && isLite} />
           <WorldController
             progressRef={progressRef}
             sailingProgressRef={sailingProgressRef}

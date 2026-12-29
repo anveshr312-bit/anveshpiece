@@ -10,6 +10,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
 import { daylight } from "./EnvironmentController";
+import type { ResolvedQualityTier } from "./GraphicsQuality";
 
 // Patch Three.js Water shader once per Water instance for rich maritime color depth,
 // clean Fresnel, title reflection contrast preservation, and hull/wake contact ripples.
@@ -234,12 +235,15 @@ uniform float uShipActive;`
     float titleBand=1.-smoothstep(.36,.47,mirrorUV.y);
     float artwork=harbor*brightFeature*titleBand*(1.-atSea)*smoothstep(.04,.14,min(edgeDist.x,edgeDist.y));
     float finalReflectance = mix(skyReflectance * (1.-.35*shallow), .94, artwork);
-    finalReflectance *= valid;
+    // Feather mirror frustum edges smoothly so no hard rectangular darker border ever appears
+    float smoothEdge = smoothstep(.0, .14, min(edgeDist.x, edgeDist.y));
+    finalReflectance *= mix(1., smoothEdge, atSea);
     finalReflectance *= 1.-.97*smoothstep(375.,605.,distance)*(1.-artwork);
     finalReflectance *= 1.-.72*max(wakeFoam,breaker)*(1.-artwork);
 
     vec3 reflectedColor = reflectionSample * (1. + .24*artwork) + specularLight * mix(0.22, 0.08, brightFeature);
-    vec3 albedo = mix(waterBody * getShadowMask(), reflectedColor, finalReflectance);
+    // Avoid getShadowMask() on ocean plane (hard ±72m rectangular shadow frustum box while sailing)
+    vec3 albedo = mix(waterBody, reflectedColor, finalReflectance);
     // A broken glittering road leads toward the sun in both daylight and golden hour
     vec2 toSun = normalize(sunDirection.xz);
     float line = dot(-eyeDirection.xz,toSun);
@@ -263,6 +267,91 @@ uniform float uShipActive;`
   mat.needsUpdate = true;
 }
 
+function LiteOcean({
+  phaseInfoRef,
+  waterNormals,
+  reducedMotion,
+}: {
+  phaseInfoRef: MutableRefObject<PhaseInfo>;
+  waterNormals: THREE.Texture;
+  reducedMotion: boolean;
+}) {
+  const matRef = useRef<THREE.ShaderMaterial>(null);
+  const meshRef = useRef<THREE.Mesh>(null);
+  const uniforms = useMemo(
+    () => ({
+      uNormals: { value: waterNormals },
+      uTime: { value: 0 },
+      uAlpha: { value: 0 },
+      uHorizon: daylight.horizon,
+      uSunset: daylight.sunset,
+      uSun: daylight.direction,
+    }),
+    [waterNormals]
+  );
+
+  useFrame(({ camera }, delta) => {
+    if (!meshRef.current || !matRef.current) return;
+    const dt = Math.min(delta, 0.1);
+    meshRef.current.position.x = Math.round(camera.position.x / 16) * 16;
+    meshRef.current.position.z = Math.round(camera.position.z / 16) * 16;
+    if (!reducedMotion) uniforms.uTime.value += dt * 0.25;
+    const { phase, phaseProgress } = phaseInfoRef.current;
+    const target = phase === WorldPhase.BREAKTHROUGH ? phaseProgress : isPhaseAtLeast(phase, WorldPhase.OCEAN) ? 1 : 0;
+    uniforms.uAlpha.value = THREE.MathUtils.damp(uniforms.uAlpha.value, target, 6.0, dt);
+    meshRef.current.visible = uniforms.uAlpha.value > 0.02;
+  });
+
+  return (
+    <mesh ref={meshRef} rotation-x={-Math.PI / 2} position={[0, -3, 0]} visible={false}>
+      <planeGeometry args={[28000, 28000, 1, 1]} />
+      <shaderMaterial
+        ref={matRef}
+        uniforms={uniforms}
+        transparent
+        depthWrite={false}
+        vertexShader={`
+          varying vec3 vWPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `}
+        fragmentShader={`
+          precision mediump float;
+          uniform sampler2D uNormals;
+          uniform float uTime;
+          uniform float uAlpha;
+          uniform vec3 uHorizon;
+          uniform float uSunset;
+          uniform vec3 uSun;
+          varying vec3 vWPos;
+          void main() {
+            vec2 uv1 = vWPos.xz * 0.0055 + vec2(uTime * 0.14, -uTime * 0.08);
+            vec2 uv2 = vWPos.zx * 0.011 - vec2(uTime * 0.11, uTime * 0.07);
+            vec2 n = (texture2D(uNormals, uv1).xy + texture2D(uNormals, uv2).xy) - 1.0;
+            vec3 eye = normalize(cameraPosition - vWPos);
+            float dist = length(cameraPosition - vWPos);
+            float fres = pow(1.0 - max(eye.y, 0.0), 3.4);
+            vec3 deep = mix(vec3(0.012, 0.075, 0.21), vec3(0.025, 0.045, 0.12), uSunset);
+            vec3 mid = mix(vec3(0.024, 0.18, 0.36), vec3(0.095, 0.085, 0.15), uSunset);
+            vec3 sky = mix(vec3(0.18, 0.44, 0.72), vec3(0.62, 0.34, 0.20), uSunset);
+            vec3 col = mix(deep, mid, clamp(0.46 + (n.x + n.y) * 0.85, 0.0, 1.0));
+            col = mix(col, sky, clamp(fres * 0.28, 0.0, 0.38));
+            float spec = pow(max(dot(reflect(-normalize(uSun), normalize(vec3(n.x * 0.24, 1.0, n.y * 0.24))), eye), 0.0), 42.0);
+            col += mix(vec3(1.0, 0.94, 0.80), vec3(1.0, 0.58, 0.22), uSunset) * spec * 0.55;
+            col = mix(col, uHorizon, smoothstep(5500.0, 16000.0, dist));
+            gl_FragColor = vec4(col, uAlpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `}
+      />
+    </mesh>
+  );
+}
+
 export function OceanSystem({
   isFreeRoam,
   phaseInfoRef,
@@ -270,6 +359,8 @@ export function OceanSystem({
   waterResolution = 256,
   anisotropy = 4,
   reducedMotion = false,
+  tier = "high",
+  mirrorEveryNFrames = 1,
 }: {
   isFreeRoam: boolean;
   phaseInfoRef: MutableRefObject<PhaseInfo>;
@@ -278,12 +369,15 @@ export function OceanSystem({
   waterResolution?: number;
   anisotropy?: number;
   reducedMotion?: boolean;
+  tier?: ResolvedQualityTier;
+  mirrorEveryNFrames?: number;
 }) {
   const { scene } = useThree();
   const portrait = useThree(state=>state.size.height>state.size.width);
   const groupRef = useRef<THREE.Group>(null);
   const waterRef = useRef<Water | null>(null);
   const oceanAlphaRef = useRef(0);
+  const mirrorFrameRef = useRef(0);
 
   // Load optimized seamless water normal map once
   const waterNormals = useMemo(() => {
@@ -318,13 +412,15 @@ export function OceanSystem({
 
   // Construct Water imperatively ONLY when resolution changes; cleanly dispose previous renderTarget/material
   useEffect(() => {
+    if (tier === "lite" || waterResolution <= 0) return;
     const host = groupRef.current;
     if (!host) return;
 
+    const texW = Math.max(128, waterResolution);
+    const texH = portrait ? Math.max(192, waterResolution) : Math.max(128, waterResolution);
     const water = new Water(geometry, {
-      // Reserve enough horizontal samples to separate the six cloud letters.
-      textureWidth: Math.max(256, waterResolution),
-      textureHeight: portrait ? Math.max(384,waterResolution) : waterResolution,
+      textureWidth: texW,
+      textureHeight: texH,
       waterNormals,
       sunDirection: daylight.direction.value,
       sunColor: 0xfff3dc,
@@ -339,16 +435,22 @@ export function OceanSystem({
     if(waterResolution>=512)(water.material as THREE.ShaderMaterial).defines.FILTER_MIRROR=1;
     patchMaritimeWaterShader(water);
 
-    // Guard reflection render pass when ocean is invisible OR fully obscured behind Prologue mist
+    // Guard reflection render pass when ocean is invisible OR fully obscured behind Prologue mist.
+    // On Low tier, update mirror only every 4th frame at 128px, hiding islands (ship + title only!).
     const origOnBeforeRender = water.onBeforeRender;
     let cachedTitleMesh: THREE.Object3D | undefined;
     const mirrorHidden: THREE.Object3D[] = [];
+    const islandsOnlyShip = tier === "low";
     water.onBeforeRender = function (renderer, sc, cam, geo, mat, grp) {
       if (
         oceanAlphaRef.current <= 0.02 ||
         (journeyManager.phase === JourneyPhase.PROLOGUE && journeyManager.mistIntensity >= 0.95)
       ) {
         return;
+      }
+      if (mirrorEveryNFrames > 1) {
+        mirrorFrameRef.current = (mirrorFrameRef.current + 1) % mirrorEveryNFrames;
+        if (mirrorFrameRef.current !== 0) return;
       }
       if (!cachedTitleMesh) {
         cachedTitleMesh = sc.getObjectByName("ReflectionTitleMesh");
@@ -359,7 +461,8 @@ export function OceanSystem({
       }
       mirrorHidden.length = 0;
       sc.traverse((obj) => {
-        if (obj.visible && obj.userData?.skipMirror) {
+        if (!obj.visible) return;
+        if (obj.userData?.skipMirror || (islandsOnlyShip && obj.userData?.isIslandRoot)) {
           obj.visible = false;
           mirrorHidden.push(obj);
         }
@@ -389,7 +492,7 @@ export function OceanSystem({
       }
       mat.dispose();
     };
-  }, [geometry, waterNormals, waterResolution, scene, portrait]);
+  }, [geometry, waterNormals, waterResolution, scene, portrait, tier, mirrorEveryNFrames]);
 
   useFrame(({camera, clock}, delta) => {
     const water = waterRef.current;
@@ -525,6 +628,16 @@ export function OceanSystem({
       dt
     );
   });
+
+  if (tier === "lite" || waterResolution <= 0) {
+    return (
+      <LiteOcean
+        phaseInfoRef={phaseInfoRef}
+        waterNormals={waterNormals}
+        reducedMotion={reducedMotion}
+      />
+    );
+  }
 
   return <group ref={groupRef} />;
 }

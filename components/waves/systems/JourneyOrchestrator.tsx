@@ -11,7 +11,7 @@ import {
 } from "./JourneyManager";
 import { graphicsQuality } from "./GraphicsQuality";
 import { SUNNY_GLB_PATH } from "./SunnySystem";
-import { FOOSHA_GLB_PATH } from "./IslandSystem";
+import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH } from "./IslandSystem";
 import { TITLE_REFLECTION_PATH } from "./ReflectionTextSystem";
 import { audioManager } from "@/lib/audio/AudioManager";
 
@@ -65,12 +65,19 @@ export function JourneyOrchestrator({
       // Suspense handles load
     }
     try {
-      useGLTF.preload(FOOSHA_GLB_PATH, "/draco/");
+      // Never fetch the full Foosha GLB in Lite mode
+      const fooshaUrl =
+        graphicsQuality.resolvedTier === "lite" ? FOOSHA_LITE_GLB_PATH : FOOSHA_GLB_PATH;
+      useGLTF.preload(fooshaUrl, "/draco/");
     } catch {
       // Suspense handles load
     }
     try {
-      useTexture.preload(TITLE_REFLECTION_PATH);
+      if (graphicsQuality.resolvedTier !== "lite") {
+        useTexture.preload(TITLE_REFLECTION_PATH);
+      } else {
+        journeyManager.setTitleReady(true);
+      }
     } catch {
       // Suspense handles load
     }
@@ -202,7 +209,9 @@ export function JourneyOrchestrator({
         }
 
         const returningFast =
-          (journeyManager.hasSeenIntroThisSession() || reducedMotion) &&
+          (journeyManager.hasSeenIntroThisSession() ||
+            reducedMotion ||
+            graphicsQuality.resolvedTier === "lite") &&
           journeyManager.heroAssetsReady;
         if (returningFast) {
           progressRef.current = 1.0;

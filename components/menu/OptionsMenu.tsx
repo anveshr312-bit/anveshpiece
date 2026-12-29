@@ -17,7 +17,7 @@ interface OptionsMenuProps {
   onBack: () => void;
 }
 
-const QUALITY_MODES: QualityMode[] = ["auto", "low", "medium", "high"];
+const QUALITY_MODES: QualityMode[] = ["auto", "high", "medium", "low", "lite"];
 const MOTION_MODES: ReducedMotionMode[] = ["system", "on", "off"];
 
 export function OptionsMenu({ onBack }: OptionsMenuProps) {

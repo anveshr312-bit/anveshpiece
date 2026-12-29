@@ -11,14 +11,18 @@ export const TITLE_REFLECTION_PATH = "/images/optimized/title-reflection-v1.webp
 
 const TITLE_COLOR = new THREE.Color(1.0, 1.0, 1.0);
 
+import type { ResolvedQualityTier } from "./GraphicsQuality";
+
 export function ReflectionTextSystem({
   phaseInfoRef,
   sailingProgressRef,
   anisotropy = 4,
+  tier = "high",
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   sailingProgressRef?: MutableRefObject<number>;
   anisotropy?: number;
+  tier?: ResolvedQualityTier;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
@@ -51,29 +55,36 @@ export function ReflectionTextSystem({
     const halfHeight=distance*Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov*.5));
     const halfWidth=halfHeight*size.width/size.height;
     const targetScale=halfWidth*(portrait?1.39:.81)/WIDTH;
-    if (
-      journeyPhase === JourneyPhase.ASSEMBLY ||
-      journeyPhase === JourneyPhase.MAIN_MENU ||
-      journeyPhase === JourneyPhase.DEPARTURE ||
-      journeyPhase === JourneyPhase.EXPLORING ||
-      journeyPhase === JourneyPhase.FREE_ROAM ||
-      phase === WorldPhase.FREE_ROAM
-    ) {
-      targetOpacity = 1.0;
-
-
-      const sailing = sailingProgressRef ? sailingProgressRef.current : 0;
-      const cycle = ((sailing % 1.0) + 1.0) % 1.0;
-      const distFromHero = Math.min(cycle, 1.0 - cycle);
-      // Fade out naturally during Set Sail departure as Sunny leaves the harbor
-      const departureFade =
-        journeyPhase === JourneyPhase.DEPARTURE
-          ? Math.max(0, 1 - distFromHero * 34.0)
-          : Math.max(0, 1 - distFromHero * 6.5);
-      targetOpacity *= THREE.MathUtils.smoothstep(departureFade, 0, 1);
+    if (tier === "lite") {
+      meshRef.current.userData.shouldReflect = false;
+      meshRef.current.visible = false;
+      opacityRef.current = 0;
+      return;
     }
 
-    opacityRef.current = THREE.MathUtils.damp(opacityRef.current, targetOpacity, 3.2, dt);
+    const sailing = sailingProgressRef ? sailingProgressRef.current : 0;
+    const cycle = ((sailing % 1.0) + 1.0) % 1.0;
+    const distFromHero = Math.min(cycle, 1.0 - cycle);
+
+    // Strictly prevent ghost "ANVESH" title reflection while sailing across open sea
+    if (
+      journeyPhase === JourneyPhase.ASSEMBLY ||
+      journeyPhase === JourneyPhase.MAIN_MENU
+    ) {
+      targetOpacity = 1.0;
+    } else if (journeyPhase === JourneyPhase.DEPARTURE) {
+      targetOpacity = THREE.MathUtils.smoothstep(Math.max(0, 1 - distFromHero * 52.0), 0, 1);
+    } else if (
+      (journeyPhase === JourneyPhase.EXPLORING || journeyPhase === JourneyPhase.FREE_ROAM) &&
+      distFromHero < 0.012
+    ) {
+      targetOpacity = THREE.MathUtils.smoothstep(1 - distFromHero / 0.012, 0, 1) * 0.85;
+    }
+
+    opacityRef.current =
+      journeyPhase === JourneyPhase.EXPLORING && distFromHero >= 0.012
+        ? 0
+        : THREE.MathUtils.damp(opacityRef.current, targetOpacity, 4.5, dt);
     const isVis = opacityRef.current > 0.01;
     // Keep mesh hidden from main camera so wide/portrait FOV never shows sky plane directly;
     // OceanSystem toggles visibility strictly inside Water's mirror reflection pass.

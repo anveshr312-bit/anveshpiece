@@ -148,11 +148,13 @@ export function EnvironmentController({
   phaseInfoRef,
   castShadows = true,
   shadowMapSize = 1024,
+  enableEnvMap = true,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   descentDistanceRef?: MutableRefObject<number>;
   castShadows?: boolean;
   shadowMapSize?: number;
+  enableEnvMap?: boolean;
 }) {
   const { gl, scene } = useThree();
   const ambientRef = useRef<THREE.AmbientLight>(null);
@@ -176,8 +178,12 @@ export function EnvironmentController({
     };
   }, [scene]);
 
-  // Mount real sky+sea PMREM environment map once for metallic/wood/glass/water PBR response
+  // Mount real sky+sea PMREM environment map once for metallic/wood/glass/water PBR response (skipped in Lite)
   useEffect(() => {
+    if (!enableEnvMap) {
+      scene.environment = null;
+      return;
+    }
     let envRT: THREE.WebGLRenderTarget | null = null;
     try {
       envRT = buildMaritimeEnvMap(gl);
@@ -194,7 +200,7 @@ export function EnvironmentController({
         envRT.dispose();
       }
     };
-  }, [gl, scene]);
+  }, [gl, scene, enableEnvMap]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.1);

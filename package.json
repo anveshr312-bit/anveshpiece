@@ -2,6 +2,12 @@
   "name": "onepiece-portfolio",
   "version": "0.1.0",
   "private": true,
+  "browserslist": [
+    "chrome >= 109",
+    "firefox >= 115",
+    "edge >= 109",
+    "safari >= 15.6"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",

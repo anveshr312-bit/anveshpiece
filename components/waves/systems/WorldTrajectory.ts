@@ -240,7 +240,7 @@ export function getCameraWorldTransform(
   // narrow displays, without stretching the scene or its reflection.
   const narrow=1-THREE.MathUtils.smoothstep(aspect,.46,.82);
   const distance=large
-    ? (port?.id==="water-7" ? size.radius*2.42 : port?.id==="marineford" ? size.radius*2.52 : port?.id==="egghead" ? size.radius*4.45 : size.radius*3.24)+145*narrow
+    ? (port?.id==="water-7" ? size.radius*2.42 : port?.id==="marineford" ? size.radius*2.52 : port?.id==="egghead" ? size.radius*5.65 : size.radius*3.24)+145*narrow
     : 191+96*narrow;
   const chase=130-Math.cos(normT*Math.PI*2)*12;
   const radius = THREE.MathUtils.lerp(THREE.MathUtils.lerp(chase,distance,approach),
@@ -265,24 +265,25 @@ export function getCameraWorldTransform(
     const lateral=side*(port.id==="egghead"?220:port.id==="marineford"?160:isEpic?140:28);
     _camPos.x-=Math.cos(orbit)*lateral;
     _camPos.z+=Math.sin(orbit)*lateral;
-    // Dramatic heroic framing scaled proportionally to each normalized island's colossal silhouette
+    // Dramatic heroic framing scaled proportionally to each normalized island's silhouette
+    // Keeps Thousand Sunny clearly inside the lower-third foreground while framing the full landmark.
     const camElev = port.id==="water-7" ? size.height*0.18
       : port.id==="marineford" ? size.height*0.22
       : port.id==="skypiea" ? size.height*0.42
-      : port.id==="egghead" ? size.height*0.22
+      : port.id==="egghead" ? size.height*0.18
       : large ? size.height*0.28 : 11;
     _camPos.y+=approach*camElev;
     const lookElev = port.id==="water-7" ? size.height*.32
       : port.id==="marineford" ? size.height*.36
       : port.id==="skypiea" ? size.height*.50
-      : port.id==="egghead" ? size.height*.44
+      : port.id==="egghead" ? size.height*.38
       : size.height*.36;
     _lookAt.y+=approach*lookElev;
     // Sweeping horizontal pan frames each island monumentally while keeping the Sunny visible across from it
     let pan=side*(large?size.radius*1.04:48);
     if(port.id==="water-7")pan=side*size.radius*.96;
     if(port.id==="marineford")pan=side*size.radius*.82;
-    if(port.id==="egghead")pan=side*size.radius*.72;
+    if(port.id==="egghead")pan=side*size.radius*.56;
     if(port.id==="skypiea")pan=side*size.radius*1.05;
     _lookAt.x += Math.cos(orbit)*pan;
     _lookAt.z -= Math.sin(orbit)*pan;

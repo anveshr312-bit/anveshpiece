@@ -77,21 +77,26 @@ const PRESETS: Record<string, EffectPreset> = {
   },
 };
 
+import type { ResolvedQualityTier } from "./GraphicsQuality";
+
 export function PostProcessingController({
   phaseInfoRef,
   velocityRef,
+  tier = "high",
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   velocityRef: MutableRefObject<number>;
+  tier?: ResolvedQualityTier;
 }) {
   const gl = useThree((s) => s.gl);
 
-  // Performance guard: skip post-processing on low-end devices
+  // Performance guard: disable Bloom, Vignette, and ChromaticAberration below medium tier
   const isCapable = useMemo(() => {
     if (!EffectComposer) return false;
+    if (tier === "lite" || tier === "low") return false;
     const dpr = gl.getPixelRatio();
-    return dpr >= 1;
-  }, [gl]);
+    return dpr >= 0.85;
+  }, [gl, tier]);
 
   // Smooth interpolation state
   const currentBloom = useRef(0.3);
@@ -99,24 +104,31 @@ export function PostProcessingController({
   const currentVignette = useRef(0.4);
   const currentCA = useRef(0);
 
-  // Refs for imperative effect updates
+  // Refs for imperative effect updates (zero setState / remounts per frame)
   const bloomRef = useRef<any>(null);
   const vignetteRef = useRef<any>(null);
   const caRef = useRef<any>(null);
+  const caOffset = useMemo(() => new THREE.Vector2(0, 0), []);
 
   useFrame(() => {
+    if (!isCapable) return;
     const { phase } = phaseInfoRef.current;
     const speed = Math.abs(velocityRef.current);
     const preset = PRESETS[phase] || PRESETS[WorldPhase.SPACE];
 
-    // Smooth lerp to target values
     currentBloom.current = THREE.MathUtils.lerp(currentBloom.current, preset.bloomIntensity, 0.04);
     currentBloomThreshold.current = THREE.MathUtils.lerp(currentBloomThreshold.current, preset.bloomThreshold, 0.04);
     currentVignette.current = THREE.MathUtils.lerp(currentVignette.current, preset.vignetteIntensity, 0.04);
 
-    // Chromatic aberration is strictly velocity-gated
     const targetCA = preset.chromaticAberrationBase * Math.min(speed * 10, 5);
     currentCA.current = THREE.MathUtils.lerp(currentCA.current, targetCA, 0.06);
+    caOffset.set(currentCA.current, currentCA.current);
+    if (bloomRef.current) {
+      bloomRef.current.intensity = currentBloom.current;
+    }
+    if (vignetteRef.current) {
+      vignetteRef.current.darkness = currentVignette.current;
+    }
   });
 
   if (!isCapable) return null;
@@ -125,24 +137,22 @@ export function PostProcessingController({
     <EffectComposer multisampling={0}>
       <Bloom
         ref={bloomRef}
-        intensity={currentBloom.current}
-        luminanceThreshold={currentBloomThreshold.current}
+        intensity={0.25}
+        luminanceThreshold={0.85}
         luminanceSmoothing={0.9}
         mipmapBlur
       />
       <Vignette
         ref={vignetteRef}
         offset={0.3}
-        darkness={currentVignette.current}
+        darkness={0.32}
       />
-      {currentCA.current > 0.0001 && (
-        <ChromaticAberration
-          ref={caRef}
-          offset={[currentCA.current, currentCA.current]}
-          radialModulation
-          modulationOffset={0.5}
-        />
-      )}
+      <ChromaticAberration
+        ref={caRef}
+        offset={caOffset}
+        radialModulation
+        modulationOffset={0.5}
+      />
     </EffectComposer>
   );
 }

@@ -24,11 +24,15 @@ export function SunnySystem({
   sailingProgressRef,
   reducedMotion = false,
   anisotropy = 4,
+  enableShadows = true,
+  enableParticles = true,
 }: {
   phaseInfoRef: MutableRefObject<PhaseInfo>;
   sailingProgressRef?: MutableRefObject<number>;
   reducedMotion?: boolean;
   anisotropy?: number;
+  enableShadows?: boolean;
+  enableParticles?: boolean;
 }) {
   const { scene } = useGLTF(SUNNY_GLB_PATH);
   const shipRef = useRef<THREE.Group>(null);
@@ -55,9 +59,8 @@ export function SunnySystem({
     scene.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        // Real sun-following shadows across Thousand Sunny's deck, sails, and hull
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        mesh.castShadow = enableShadows;
+        mesh.receiveShadow = enableShadows;
         const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const mat of materials) {
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
@@ -97,7 +100,7 @@ export function SunnySystem({
       }
     });
     journeyManager.setSunnyReady(true, false);
-  }, [scene, anisotropy]);
+  }, [scene, anisotropy, enableShadows]);
 
   useFrame(({clock}, delta) => {
     if (!shipRef.current) return;
@@ -269,7 +272,7 @@ export function SunnySystem({
       }
     }
     if (spray.current) {
-      const power = reducedMotion || lift>1 ? 0 : Math.max(splash,Math.min(1, speed / 12));
+      const power = !enableParticles || reducedMotion || lift>1 ? 0 : Math.max(splash,Math.min(1, speed / 12));
       spray.current.visible = power > .04;
       if (spray.current.visible) {
         const mesh = spray.current;
@@ -332,7 +335,7 @@ export function SunnySystem({
           }`}
         />
       </mesh>
-      {/* Stretched, noise-torn bow/wake sea-spray wisps (#74, backlit, never round dots) */}
+      {enableParticles && (
       <instancedMesh ref={spray} args={[undefined, undefined, 96]} visible={false} frustumCulled={false} renderOrder={6}>
         <planeGeometry args={[1, 1]} />
         <shaderMaterial
@@ -353,6 +356,7 @@ export function SunnySystem({
             }`}
         />
       </instancedMesh>
+      )}
       <group ref={shipRef}>
         <primitive object={scene} scale={1} />
       </group>
