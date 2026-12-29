@@ -17,26 +17,60 @@ export const SHIP_HERO_ROTATION = 5.7; // radians (~326.5 deg)
 const T0_X = Math.sin(SHIP_HERO_ROTATION); // -0.5506855
 const T0_Z = Math.cos(SHIP_HERO_ROTATION); //  0.8347127
 
-// Winding real-world Grand Line sea route (NOT a perfect circle):
-// Sweeps out southwest from Foosha harbor -> curves RIGHT around Uncharted Reef ->
-// bends LEFT past colossal Water 7 -> long channel curving RIGHT to Marineford ->
-// dramatic outer western bend & inward S-curve bay into Egghead -> zigzags past
-// Loguetown -> Skypiea -> Fish-Man Island -> clean deep-water return EAST of Foosha.
-const COLLINEAR_DIST = 480;
+// ─── MASTER BOUNDING-BOX NORMALIZATION & SCALE MODE ─────────────────────────
+// Thousand Sunny (thousand_sunny_v1.glb) raw length = 5241.87 × SHIP_SCALE(0.004) = 20.97 world units.
+// 1.0 normalized Sunny unit = SUNNY_WORLD_LENGTH (canon 39m length, 56m mast height).
+export const SUNNY_WORLD_LENGTH = 20.97;
+
+export type ScaleMode = "GAME" | "LORE";
+// Switch to "LORE" for canon pixel-scaled island multipliers relative to the 39m Thousand Sunny.
+export const SCALE_MODE: ScaleMode = "GAME";
+
+export const ISLAND_SCALE_RATIOS: Record<ScaleMode, Record<string, number>> = {
+  GAME: {
+    home: 15.0,             // Foosha Village: 15× Sunny (~314.5 units wide)
+    loguetown: 30.0,        // Loguetown: 30× Sunny (~629.1 units wide)
+    marineford: 60.0,       // Marineford: 60× Sunny (~1,258 units wide)
+    "water-7": 70.0,        // Water 7: 70× Sunny (~1,468 units wide)
+    egghead: 140.0,         // Egghead Island: 140× Sunny (~2,936 units wide)
+    skypiea: 24.0,          // Upper sky island landmark (~503 units)
+    "fishman-island": 18.0, // Deep-sea reef (~377 units)
+    "lost-navigation": 4.0, // Small uncharted wreck (~84 units)
+  },
+  LORE: {
+    home: 12.0,             // ~470 m
+    loguetown: 40.0,        // ~1.5 km
+    marineford: 85.0,       // ~3.3 km
+    "water-7": 105.0,       // ~4.1 km
+    egghead: 1300.0,        // ~50 km
+    skypiea: 48.0,
+    "fishman-island": 36.0,
+    "lost-navigation": 4.0,
+  },
+};
+
+export function getIslandTargetWidth(id: string): number {
+  const ratio = ISLAND_SCALE_RATIOS[SCALE_MODE][id] ?? 15.0;
+  return ratio * SUNNY_WORLD_LENGTH;
+}
+
+// Winding real-world Grand Line sea route expanded for normalized Game-Scale islands
+// (15× Foosha, 30× Loguetown, 60× Marineford, 70× Water 7, 140× Egghead — zero collisions).
+const COLLINEAR_DIST = 720;
 
 const P0 = new THREE.Vector3().copy(SHIP_HERO_POS);
-const P1 = new THREE.Vector3(P0.x + T0_X * 360, -1, P0.z + T0_Z * 360);
-const P2 = new THREE.Vector3(-420, -1, 680);
-const P3 = new THREE.Vector3(-1180, -1, 860);
-const P4 = new THREE.Vector3(-1880, -1, 420);
-const P5 = new THREE.Vector3(-2120, -1, -480);
-const P6 = new THREE.Vector3(-2620, -1, -1350);
-const P7 = new THREE.Vector3(-1980, -1, -2180);
-const P8 = new THREE.Vector3(-1020, -1, -2060);
-const P9 = new THREE.Vector3(-240, -1, -2680);
-const P10 = new THREE.Vector3(820, -1, -2420);
-const P11 = new THREE.Vector3(1480, -1, -1620);
-const P12 = new THREE.Vector3(1060, -1, -820);
+const P1 = new THREE.Vector3(P0.x + T0_X * 520, -1, P0.z + T0_Z * 520);
+const P2 = new THREE.Vector3(-950, -1, 1650);
+const P3 = new THREE.Vector3(-3200, -1, 2500);
+const P4 = new THREE.Vector3(-5600, -1, 1300);
+const P5 = new THREE.Vector3(-6400, -1, -1400);
+const P6 = new THREE.Vector3(-7600, -1, -4300);
+const P7 = new THREE.Vector3(-5400, -1, -7200);
+const P8 = new THREE.Vector3(-2200, -1, -6800);
+const P9 = new THREE.Vector3(200, -1, -8200);
+const P10 = new THREE.Vector3(3100, -1, -6500);
+const P11 = new THREE.Vector3(3600, -1, -3400);
+const P12 = new THREE.Vector3(2100, -1, -1550);
 const P13 = new THREE.Vector3(P0.x - T0_X * COLLINEAR_DIST, -1, P0.z - T0_Z * COLLINEAR_DIST);
 
 export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
@@ -46,17 +80,27 @@ export const worldTrajectorySpline = new THREE.CatmullRomCurve3(
   0.5 // Centripetal parameterization for smooth curvature with no loops
 );
 
-// Units are shared by the route, camera, foam and LOD.
-export const geography:Record<string,{scale:number;radius:number;height:number}>={
-  home: {scale:3.4,radius:195,height:120},
-  "water-7": {scale:3.4,radius:162,height:155},
-  marineford: {scale:3.2,radius:262,height:155},
-  egghead: {scale:3.25,radius:101,height:124},
-  loguetown: {scale:3.15,radius:106,height:75},
-  skypiea: {scale:1.68,radius:102,height:129},
-  "fishman-island": {scale:3.4,radius:108,height:92},
-  "lost-navigation": {scale:1.45,radius:37,height:36},
+// Aspect-height ratios (height / horizontal width) from measured Box3 land dimensions
+const LAND_HEIGHT_ASPECT: Record<string, number> = {
+  home: 33.2 / 153.7,
+  "water-7": 74.4 / 211.8,
+  marineford: 264.0 / 871.2,
+  egghead: 118.0 / 107.6,
+  loguetown: 32.1 / 139.2,
+  skypiea: 129.0 / 204.0,
+  "fishman-island": 54.0 / 63.5,
+  "lost-navigation": 25.0 / 51.0,
 };
+
+// World-space island footprints derived directly from SUNNY_WORLD_LENGTH × ISLAND_SCALE_RATIOS[SCALE_MODE]
+export const geography: Record<string, { scale: number; radius: number; height: number; targetWidth: number }> = Object.fromEntries(
+  Object.keys(ISLAND_SCALE_RATIOS[SCALE_MODE]).map((id) => {
+    const targetWidth = getIslandTargetWidth(id);
+    const radius = targetWidth * 0.5;
+    const height = targetWidth * (LAND_HEIGHT_ASPECT[id] ?? 0.35);
+    return [id, { scale: 1, radius, height, targetWidth }];
+  })
+);
 
 // Alternate islands across BOTH port (+1, left) and starboard (-1, right) sides
 const PORT_SIDES: Record<string, number> = {
@@ -76,7 +120,8 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
   const p=worldTrajectorySpline.getPointAt(mid);
   const dir=worldTrajectorySpline.getTangentAt(mid);
   const side=PORT_SIDES[id] ?? -1;
-  const reach=geography[id].radius+78;
+  const clearance = id === "egghead" ? 240 : (id === "water-7" || id === "marineford") ? 140 : 95;
+  const reach=geography[id].radius+clearance;
   // Orient Water 7 & Marineford front facades (+Z in glTF) directly toward the arrival camera on either side
   const yaw=id==="water-7"
     ? Math.atan2(dir.z*side,-dir.x*side)+.92*side
@@ -87,7 +132,7 @@ export const ports = DESTINATIONS.flatMap(({id,progressRange})=>{
 });
 
 // Positioned cleanly behind the hero bay with wide open water on both departure AND return arcs
-export const homePort={id:"home",x:-120,z:-475,yaw:0};
+export const homePort={id:"home",x:-95,z:-420,yaw:0};
 export const coasts=[homePort,...ports].filter(p=>p.id!=="skypiea")
   .map(p=>new THREE.Vector3(p.x,p.z,geography[p.id].radius));
 
@@ -195,7 +240,7 @@ export function getCameraWorldTransform(
   // narrow displays, without stretching the scene or its reflection.
   const narrow=1-THREE.MathUtils.smoothstep(aspect,.46,.82);
   const distance=large
-    ? (port?.id==="water-7" ? size.radius*2.42 : port?.id==="marineford" ? size.radius*2.52 : size.radius*3.24)+145*narrow
+    ? (port?.id==="water-7" ? size.radius*2.42 : port?.id==="marineford" ? size.radius*2.52 : port?.id==="egghead" ? size.radius*4.45 : size.radius*3.24)+145*narrow
     : 191+96*narrow;
   const chase=130-Math.cos(normT*Math.PI*2)*12;
   const radius = THREE.MathUtils.lerp(THREE.MathUtils.lerp(chase,distance,approach),
@@ -217,25 +262,27 @@ export function getCameraWorldTransform(
   if(port && size){
     const side=approach*port.side;
     const isEpic = port.id==="water-7" || port.id==="marineford" || port.id==="egghead" || port.id==="skypiea";
-    const lateral=side*(port.id==="marineford"?74:isEpic?68:14);
+    const lateral=side*(port.id==="egghead"?220:port.id==="marineford"?160:isEpic?140:28);
     _camPos.x-=Math.cos(orbit)*lateral;
     _camPos.z+=Math.sin(orbit)*lateral;
-    // Dramatic low-angle heroic swells for epic landmarks (sweeping up as the ship closes in)
-    const camElev = port.id==="water-7" ? 20
-      : port.id==="marineford" ? 24
-      : port.id==="skypiea" ? 54
-      : port.id==="egghead" ? 36
-      : large ? 42 : 11;
+    // Dramatic heroic framing scaled proportionally to each normalized island's colossal silhouette
+    const camElev = port.id==="water-7" ? size.height*0.18
+      : port.id==="marineford" ? size.height*0.22
+      : port.id==="skypiea" ? size.height*0.42
+      : port.id==="egghead" ? size.height*0.22
+      : large ? size.height*0.28 : 11;
     _camPos.y+=approach*camElev;
-    const lookElev = port.id==="water-7" ? size.height*.35-2
-      : port.id==="marineford" ? size.height*.39-4
-      : port.id==="skypiea" ? size.height*.52
-      : size.height*.40-8;
+    const lookElev = port.id==="water-7" ? size.height*.32
+      : port.id==="marineford" ? size.height*.36
+      : port.id==="skypiea" ? size.height*.50
+      : port.id==="egghead" ? size.height*.44
+      : size.height*.36;
     _lookAt.y+=approach*lookElev;
     // Sweeping horizontal pan frames each island monumentally while keeping the Sunny visible across from it
-    let pan=side*(large?size.radius*1.08:48);
+    let pan=side*(large?size.radius*1.04:48);
     if(port.id==="water-7")pan=side*size.radius*.96;
     if(port.id==="marineford")pan=side*size.radius*.82;
+    if(port.id==="egghead")pan=side*size.radius*.72;
     if(port.id==="skypiea")pan=side*size.radius*1.05;
     _lookAt.x += Math.cos(orbit)*pan;
     _lookAt.z -= Math.sin(orbit)*pan;

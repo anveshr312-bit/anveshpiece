@@ -5,6 +5,7 @@ import { Canvas, RootState, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { WorldController } from "./WorldController";
 import { WorldPhase } from "./systems/WorldPhase";
+import { SCALE_MODE } from "./systems/WorldTrajectory";
 import { useGraphicsQuality } from "./systems/GraphicsQuality";
 import { journeyManager, useOrientationPaused } from "./systems/JourneyManager";
 
@@ -67,7 +68,11 @@ export default React.memo(function UnifiedWorld({
   const orientationPaused = useOrientationPaused();
 
   const cameraConfig = useMemo(
-    () => ({ position: [0, 15, 120] as [number, number, number], fov: 25, far: 20000 }),
+    () => ({
+      position: [0, 15, 120] as [number, number, number],
+      fov: 25,
+      far: SCALE_MODE === "LORE" ? 100000 : 45000,
+    }),
     []
   );
 

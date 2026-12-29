@@ -257,7 +257,7 @@ uniform float uShipActive;`
       albedo = mix(albedo,vec3(.14,.91,.89),pearl*(.48+.16*sin(25.*r-time)));
       albedo += vec3(.38,1.,.95)*rim;
     }
-    albedo = mix(albedo, uHorizon, smoothstep(560.,1650.,distance));`;
+    albedo = mix(albedo, uHorizon, smoothstep(2400.,12000.,distance));`;
 
   mat.fragmentShader = rippled.replace(lighting, maritimeLightingBlock);
   mat.needsUpdate = true;

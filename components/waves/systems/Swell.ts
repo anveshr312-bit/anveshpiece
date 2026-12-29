@@ -65,7 +65,7 @@ void applySwell(vec2 p, inout vec3 shift, inout vec2 slope) {
 export function oceanGrid(n: number) {
   const grid = new THREE.PlaneGeometry(2,2,n,n);
   const pos = grid.attributes.position;
-  const stretch = (v: number) => 210*v + 4790*Math.pow(v,31);
+  const stretch = (v: number) => 210*v + 17790*Math.pow(v,31);
   for (let i=0; i<pos.count; i++) {
     pos.setXY(i,stretch(pos.getX(i)),stretch(pos.getY(i)));
   }

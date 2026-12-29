@@ -39,8 +39,8 @@ const FOG_COLOR_MIST_DEEP = new THREE.Color("#163452");
 const _scratchMistColor = new THREE.Color();
 const FOG_NEAR_DENSE = 0.5;
 const FOG_FAR_DENSE = 4;
-const FOG_NEAR_DISABLED = 2500;
-const FOG_FAR_DISABLED = 2501;
+const FOG_NEAR_DISABLED = 28000;
+const FOG_FAR_DISABLED = 28001;
 
 export function CloudSystem({
   phaseInfoRef,
@@ -126,8 +126,8 @@ export function CloudSystem({
       targetFar = THREE.MathUtils.lerp(FOG_FAR_DENSE, FOG_FAR_DISABLED, thinning);
       targetColor = FOG_COLOR_WARM;
     } else if (phase === WorldPhase.OCEAN || phase === WorldPhase.FREE_ROAM) {
-      targetNear = 760;
-      targetFar = 2350;
+      targetNear = 7000;
+      targetFar = 24000;
       targetColor = daylight.horizon.value;
       // Mist is driven explicitly by JourneyManager (Departure -> Mist -> Prologue -> Leaving Mist),
       // NEVER automatically at sailing midpoint cycle = 0.50.
@@ -138,6 +138,10 @@ export function CloudSystem({
         targetFar = THREE.MathUtils.lerp(targetFar, 118, shaped);
         _scratchMistColor.copy(FOG_COLOR_MIST_SKY).lerp(FOG_COLOR_MIST_DEEP, shaped * 0.72);
         targetColor = _scratchMistColor;
+      } else if (currentFogFar.current < 6000) {
+        // Snap clear of distant colossal islands immediately when leaving cloud breakthrough / mist
+        currentFogNear.current = targetNear;
+        currentFogFar.current = targetFar;
       }
     }
 
