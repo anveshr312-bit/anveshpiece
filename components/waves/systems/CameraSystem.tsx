@@ -281,6 +281,32 @@ export function CameraSystem({
 
       _lookAt.y += journeyManager.burstLift * .8;
       _pos.y += journeyManager.burstLift * .34;
+
+      // Cinematic Skypiea sequence: hero orbit during magic swap -> dramatic upward Knock Up Stream tracking
+      const skyState = journeyManager.skypieaAscent;
+      if (skyState === "swapping" || skyState === "ascending") {
+        const anchor = journeyManager.skypieaAnchor;
+        const u = journeyManager.skypieaAscentProgress;
+        if (skyState === "swapping") {
+          const ang = anchor.heading + 0.90 + u * 0.60;
+          const dist = 62 - u * 6;
+          _pos.set(anchor.x + Math.sin(ang) * dist, 16 + u * 4, anchor.z + Math.cos(ang) * dist);
+          _lookAt.set(anchor.x, 7.5, anchor.z);
+        } else {
+          const ang = anchor.heading + 1.50 + u * 1.15;
+          // Pull camera cleanly outside the flared Knock Up Stream base so the full geyser + Going Merry frame dramatically
+          const dist = 128 + u * 58;
+          const my = journeyManager.skypieaMerryY;
+          const shake = reducedMotion ? 0 : Math.sin(state.clock.elapsedTime * 26.0) * 0.7 * (1 - u * 0.6);
+          _pos.set(
+            anchor.x + Math.sin(ang) * dist + shake,
+            Math.max(18, my * 0.45 + 6),
+            anchor.z + Math.cos(ang) * dist + shake
+          );
+          _lookAt.set(anchor.x, my + 4, anchor.z);
+        }
+      }
+
       camera.position.copy(_pos);
       camera.lookAt(_lookAt);
       if (!reducedMotion) {
@@ -305,7 +331,8 @@ export function CameraSystem({
             )
           : BASE_FOV;
       const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
-      const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov, BASE_FOV, MAX_DYNAMIC_FOV);
+      const skyFov = skyState === "ascending" ? 14 * journeyManager.skypieaAscentProgress + 4 : skyState === "swapping" ? 5 : 0;
+      const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov + skyFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
       if (Math.abs(nextFov - cam.fov) > 0.001) {

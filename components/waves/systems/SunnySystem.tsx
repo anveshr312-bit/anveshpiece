@@ -124,7 +124,13 @@ export function SunnySystem({
     const fullyObscuredInPrologue =
       journeyPhase === JourneyPhase.PROLOGUE && journeyManager.mistIntensity >= 0.95;
 
-    shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue;
+    const skypieaMode = journeyManager.skypieaAscent;
+    const swappedToMerry =
+      skypieaMode === "ascending" ||
+      skypieaMode === "archive" ||
+      (skypieaMode === "swapping" && journeyManager.skypieaAscentProgress >= 0.50);
+
+    shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue && !swappedToMerry;
 
     if (spray.current) spray.current.visible = false;
     if (!shouldBeVisible) {
@@ -135,7 +141,7 @@ export function SunnySystem({
       return;
     }
 
-    if (fullyObscuredInPrologue) {
+    if (fullyObscuredInPrologue || swappedToMerry) {
       return;
     }
 
@@ -190,7 +196,11 @@ export function SunnySystem({
     }
 
     shipRef.current.position.copy(currentPos.current);
-    shipRef.current.scale.setScalar(SHIP_SCALE);
+    const swapShrink =
+      skypieaMode === "swapping"
+        ? Math.max(0.05, 1 - THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress, 0.15, 0.52))
+        : 1;
+    shipRef.current.scale.setScalar(SHIP_SCALE * swapShrink);
 
 
     const dx = currentPos.current.x - lastShipPos.current.x;
@@ -253,10 +263,11 @@ export function SunnySystem({
         air.instanceMatrix.needsUpdate=true;
       }
     }
-    // Sync shared ship state for Ocean wake & listeners
+    // Sync shared ship state for Ocean wake & Skypiea ascent
     journeyManager.shipPosition.x = currentPos.current.x;
     journeyManager.shipPosition.y = currentPos.current.y;
     journeyManager.shipPosition.z = currentPos.current.z;
+    journeyManager.shipHeading = headingY;
     journeyManager.shipMoving = speed > 0.5;
     journeyManager.setSailingProgress(smoothedSailing.current, speed);
 

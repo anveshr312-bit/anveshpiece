@@ -86,7 +86,7 @@ const SKY_FRAG = `
   varying vec2 vUv;
   varying vec3 vDirection;
   uniform vec3 uSun, uHorizon;
-  uniform float uSunset, uShafts, uDrift;
+  uniform float uSunset, uStorm, uLightning, uShafts, uDrift;
   uniform sampler2D uBank;
   uniform float uOpacity;
 
@@ -99,6 +99,9 @@ const SKY_FRAG = `
 
     mid = mix(mid, vec3(0.28, 0.14, 0.22), uSunset);
     zenith = mix(zenith, vec3(0.048, 0.048, 0.15), uSunset);
+    // Localized storm brooding thunderheads in the Skypiea zone only
+    mid = mix(mid, vec3(0.042, 0.062, 0.095), uStorm);
+    zenith = mix(zenith, vec3(0.014, 0.022, 0.040), uStorm);
     vec3 col = mix(horizon, mid, smoothstep(0.0, 0.11, h));
     col = mix(col, zenith, smoothstep(0.11, 0.58, h));
 
@@ -106,36 +109,41 @@ const SKY_FRAG = `
     float d = length(view - uSun);
     float sunDot = max(dot(view, uSun), 0.0);
 
-    // Restrained atmospheric Mie scattering glow toward sun side
+    // Restrained atmospheric Mie scattering glow toward sun side (muted under storm cover)
     col += mix(vec3(0.32, 0.42, 0.54), vec3(0.75, 0.36, 0.14), uSunset)
-      * (0.11 * pow(sunDot, 5.0) + 0.26 * pow(sunDot, 32.0));
+      * (0.11 * pow(sunDot, 5.0) + 0.26 * pow(sunDot, 32.0)) * (1.0 - uStorm * 0.85);
 
     // Seamless periodic azimuth UV + elevation mapping (zero mipmap seam, 2 tex reads!)
-    if (view.y > 0.004 && view.y < 0.46) {
+    if (view.y > 0.004 && view.y < 0.46 + uStorm * 0.22) {
       float az = atan(view.z, view.x) * 0.15915494 + 0.5;
       float bandV = clamp(view.y * 2.35, 0.0, 1.0);
-      vec3 cSample = texture2D(uBank, vec2(az + uDrift * 1.4, bandV)).rgb;
+      vec3 cSample = texture2D(uBank, vec2(az + uDrift * (1.4 + uStorm * 2.5), bandV)).rgb;
 
       float density = cSample.r;
-      float bankMask = smoothstep(0.42, 0.68, density);
-      float altFade = smoothstep(0.01, 0.065, view.y) * (1.0 - smoothstep(0.20, 0.40, view.y));
+      float bankMask = smoothstep(mix(0.42, 0.18, uStorm), mix(0.68, 0.54, uStorm), density);
+      float altFade = smoothstep(0.01, 0.065, view.y) * (1.0 - smoothstep(0.20 + uStorm * 0.22, 0.40 + uStorm * 0.26, view.y));
       float cover = bankMask * altFade;
 
       float selfLight = clamp(0.24 + cSample.g * 0.58 + smoothstep(0.02, 0.24, view.y) * 0.58, 0.0, 1.0);
-      float silverRim = pow(sunDot, 7.0) * (1.0 - bankMask * 0.38) * 0.46;
+      float silverRim = pow(sunDot, 7.0) * (1.0 - bankMask * 0.38) * 0.46 * (1.0 - uStorm * 0.85);
 
       vec3 cShade = mix(vec3(0.14, 0.24, 0.39), vec3(0.17, 0.10, 0.17), uSunset);
       vec3 cLit   = mix(vec3(0.84, 0.83, 0.79), vec3(1.06, 0.62, 0.36), uSunset);
+      cShade = mix(cShade, vec3(0.028, 0.036, 0.056), uStorm);
+      cLit   = mix(cLit, vec3(0.13, 0.16, 0.22) + vec3(0.42, 0.52, 0.68) * uLightning, uStorm);
       vec3 cloudCol = mix(cShade, cLit, selfLight) + cLit * silverRim;
 
       cloudCol = mix(horizon, cloudCol, smoothstep(0.008, 0.075, view.y));
-      col = mix(col, cloudCol, cover * 0.90);
+      col = mix(col, cloudCol, cover * mix(0.90, 0.96, uStorm));
 
       // Delicate high-altitude cirrus wisps from baked B channel
       float cirrusSample = texture2D(uBank, vec2(az * 1.5 + uDrift * 2.1 + 0.37, clamp((view.y - 0.05) * 2.3, 0.0, 1.0))).b;
       float cirrus = smoothstep(0.44, 0.78, cirrusSample) * smoothstep(0.09, 0.20, view.y) * (1.0 - smoothstep(0.28, 0.44, view.y));
-      col = mix(col, mix(vec3(0.68, 0.74, 0.80), vec3(0.88, 0.62, 0.42), uSunset), cirrus * 0.22);
+      col = mix(col, mix(vec3(0.68, 0.74, 0.80), vec3(0.88, 0.62, 0.42), uSunset), cirrus * 0.22 * (1.0 - uStorm));
     }
+
+    // Distant sheet-lightning glow behind Skypiea thunderheads
+    col += vec3(0.32, 0.40, 0.56) * uLightning * smoothstep(0.04, 0.38, view.y) * 0.42;
 
     // Crisp sun disc + subtle horizontal anamorphic lens flare sheen (#86)
     float sun = 1.0 - smoothstep(0.016, 0.021, d);
@@ -143,7 +151,7 @@ const SKY_FRAG = `
     float dySun = abs(view.y - uSun.y);
     float lensStreak = exp(-dySun * 110.0) * exp(-dxSun * 4.5) * mix(0.14, 0.34, uSunset);
     col += mix(vec3(1.0, 0.94, 0.82), vec3(1.0, 0.58, 0.22), uSunset)
-      * (mix(1.4, 3.0, uSunset) * sun + mix(0.22, 0.58, uSunset) * exp(-13.0 * d) + lensStreak);
+      * (mix(1.4, 3.0, uSunset) * sun + mix(0.22, 0.58, uSunset) * exp(-13.0 * d) + lensStreak) * (1.0 - uStorm * 0.92);
 
     // Soft atmospheric sun shafts during epic approaches
     if (uShafts > 0.001 && d < 0.52) {
@@ -164,7 +172,7 @@ const SKY_FRAG = `
 function DaySky({ phaseInfoRef, rays, still }: { still:boolean; phaseInfoRef: MutableRefObject<PhaseInfo>; rays:boolean }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const matRef = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(() => ({ uBank: {value: cloudBank()}, uDrift:{value:0}, uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset, uShafts: { value: 0 } }), []);
+  const uniforms = useMemo(() => ({ uBank: {value: cloudBank()}, uDrift:{value:0}, uOpacity: { value: 0 }, uSun: daylight.direction, uHorizon: daylight.horizon, uSunset: daylight.sunset, uStorm: daylight.storm, uLightning: daylight.lightning, uShafts: { value: 0 } }), []);
   const { camera } = useThree();
 
   useEffect(() => {

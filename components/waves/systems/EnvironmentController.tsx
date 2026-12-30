@@ -10,6 +10,8 @@ import { journeyManager, JourneyPhase } from "./JourneyManager";
 // All passes share one motivated sun and the same linear-space horizon colour.
 export const daylight = {
   sunset: { value: 0 },
+  storm: { value: 0 },
+  lightning: { value: 0 },
   direction: { value: new THREE.Vector3(62, 54, 48).normalize() },
   horizon: { value: new THREE.Color(0.22, 0.43, 0.62) },
 };
@@ -17,6 +19,10 @@ const afternoon = daylight.direction.value.clone();
 const evening = new THREE.Vector3(-1, 0.085, 0.14).normalize();
 const blue = daylight.horizon.value.clone();
 const amber = new THREE.Color(0.68, 0.30, 0.13);
+const stormHorizon = new THREE.Color(0.055, 0.082, 0.125);
+const stormSky = new THREE.Color("#2b3b4e");
+const stormGround = new THREE.Color("#081019");
+const stormSun = new THREE.Color("#9ab4d2");
 const warmKey = new THREE.Color("#ffad60");
 
 // Build a physical equirectangular sky+sea environment map once (zero network fetch, <15ms)
@@ -161,6 +167,8 @@ export function EnvironmentController({
   const dirRef = useRef<THREE.DirectionalLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const sunTarget = useRef<THREE.Object3D | null>(null);
+  const nextFlashAt = useRef(0);
+  const flashAge = useRef(10);
 
   const currentPreset = useRef<LightingPreset>(createMutablePreset(SPACE_RIG));
 
@@ -202,7 +210,7 @@ export function EnvironmentController({
     };
   }, [gl, scene, enableEnvMap]);
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.1);
     const { phase, phaseProgress } = phaseInfoRef.current;
 
@@ -248,8 +256,37 @@ export function EnvironmentController({
       * (1-.72*THREE.MathUtils.smoothstep(progress,.44,.58)
         +.54*THREE.MathUtils.smoothstep(progress,.67,.82)) : 0;
     const amount = daylight.sunset.value = THREE.MathUtils.damp(daylight.sunset.value,sunset,3,dt);
+    // Storm belongs strictly to the Skypiea zone (0.72..0.88), clearing once Knock Up Stream climbs above clouds
+    const inSkypieaZone = sailing ? (
+      THREE.MathUtils.smoothstep(progress, 0.72, 0.765) *
+      (1 - THREE.MathUtils.smoothstep(progress, 0.835, 0.875))
+    ) : 0;
+    const ascentBreak = journeyManager.skypieaAscent === "ascending"
+      ? THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress, 0.55, 0.92)
+      : 0;
+    const targetStorm = inSkypieaZone * (1 - ascentBreak);
+    const storm = daylight.storm.value = THREE.MathUtils.damp(daylight.storm.value, targetStorm, 2.2, dt);
+
+    // Subtle rolling lightning flashes while inside the Skypiea storm
+    if (storm > 0.32) {
+      const tNow = clock.elapsedTime;
+      if (tNow >= nextFlashAt.current) {
+        flashAge.current = 0;
+        nextFlashAt.current = tNow + 3.2 + ((Math.sin(tNow * 19.7) * 0.5 + 0.5) * 4.5);
+      } else {
+        flashAge.current += dt;
+      }
+      const fa = flashAge.current;
+      const doublePulse = (fa < 0.08 ? 1 - fa / 0.08 : 0) + (fa > 0.14 && fa < 0.34 ? 0.65 * (1 - (fa - 0.14) / 0.20) : 0);
+      daylight.lightning.value = Math.min(1, doublePulse) * storm;
+    } else {
+      daylight.lightning.value = THREE.MathUtils.damp(daylight.lightning.value, 0, 10, dt);
+      nextFlashAt.current = clock.elapsedTime + 1.8;
+    }
+
     daylight.direction.value.copy(afternoon).lerp(evening,amount).normalize();
-    daylight.horizon.value.copy(blue).lerp(amber,amount);
+    daylight.horizon.value.copy(blue).lerp(amber,amount).lerp(stormHorizon, storm);
+    daylight.horizon.value.offsetHSL(0, 0, daylight.lightning.value * 0.22);
 
     const c = currentPreset.current;
     const lambda = 4.0;
@@ -264,13 +301,14 @@ export function EnvironmentController({
     c.hemiSkyColor.lerp(target.hemiSkyColor, alpha);
     c.hemiGroundColor.lerp(target.hemiGroundColor, alpha);
 
+    const flash = daylight.lightning.value;
     if (ambientRef.current) {
-      ambientRef.current.intensity = c.ambientIntensity;
-      ambientRef.current.color.copy(c.ambientColor);
+      ambientRef.current.intensity = THREE.MathUtils.lerp(c.ambientIntensity, 0.22, storm) + flash * 0.65;
+      ambientRef.current.color.copy(c.ambientColor).lerp(stormSky, storm);
     }
     if (dirRef.current) {
-      dirRef.current.intensity = c.dirIntensity;
-      dirRef.current.color.copy(c.dirColor).lerp(warmKey,amount);
+      dirRef.current.intensity = THREE.MathUtils.lerp(c.dirIntensity, 1.05, storm) + flash * 2.2;
+      dirRef.current.color.copy(c.dirColor).lerp(warmKey,amount).lerp(stormSun, storm);
       if (target===OCEAN_RIG && sunTarget.current) {
         // Snap shadow frustum to texel grid around the ship to prevent shadow swimming
         const shadowRange = 72;
@@ -285,9 +323,9 @@ export function EnvironmentController({
       }
     }
     if (hemiRef.current) {
-      hemiRef.current.intensity = c.hemiIntensity;
-      hemiRef.current.color.copy(c.hemiSkyColor);
-      hemiRef.current.groundColor.copy(c.hemiGroundColor);
+      hemiRef.current.intensity = THREE.MathUtils.lerp(c.hemiIntensity, 0.34, storm) + flash * 0.5;
+      hemiRef.current.color.copy(c.hemiSkyColor).lerp(stormSky, storm);
+      hemiRef.current.groundColor.copy(c.hemiGroundColor).lerp(stormGround, storm);
     }
   });
 

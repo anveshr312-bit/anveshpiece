@@ -107,10 +107,20 @@ function patchPortAssetOnce(asset: PortGltfAsset, baseName: string): void {
         mat.normalMap.wrapT = THREE.RepeatWrapping;
       }
       if (mat.isMeshStandardMaterial && isMarineford) {
-        mat.envMapIntensity = 0.68;
+        // Tone down over-bright limestone/plaza PBR response under strong afternoon sun
+        mat.envMapIntensity = 0.24;
         if (mn.includes("leaves")) {
           mat.side = THREE.DoubleSide;
           mat.alphaTest = 0.35;
+          mat.color.setRGB(0.84, 0.88, 0.80);
+        } else if (/lime|ashlar|quay|court/i.test(mn)) {
+          mat.roughness = Math.max(mat.roughness, 0.90);
+          mat.color.setRGB(0.64, 0.61, 0.57);
+        } else if (/marine|justice/i.test(mn)) {
+          mat.roughness = Math.max(mat.roughness, 0.86);
+          mat.color.setRGB(0.76, 0.74, 0.71);
+        } else {
+          mat.color.multiplyScalar(0.84);
         }
         mat.needsUpdate = true;
         continue;
@@ -367,7 +377,7 @@ function usePortGltf(url: string): PortGltfAsset | null {
   return asset;
 }
 
-const PAINTED_IDS = new Set(["home","water-7","marineford","egghead","loguetown","skypiea","fishman-island"]);
+const PAINTED_IDS = new Set(["home","water-7","marineford","egghead","loguetown","fishman-island"]);
 
 // Exclude baked dome/sea/sky helper meshes from rendering AND Box3 land normalization.
 // Also cull sub-pixel wildflower/blade-of-grass scatter on Foosha from afar (~44K tris × 2 passes!).
@@ -1169,10 +1179,6 @@ function HarborModels({id,still,tier}:{id:string;still:boolean;tier?:string}){
     case "marineford":return <PortModel name={resolvePortGlbName("marineford_upgraded", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
     case "egghead":return <PortModel name={resolvePortGlbName("egghead_botanical", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
     case "loguetown":return <PortModel name={resolvePortGlbName("logue", tier)} targetWidth={targetWidth} position={[0,0,0]} turn={0} still={still}/>;
-    case "skypiea":return <>
-      <PortModel name="shandora" scale={1.15} position={[-12,115,-8]} still={still}/>
-      <PortModel name="angel" scale={3.1} position={[120,104,35]} still={still}/>
-    </>;
     case "fishman-island":return <PortModel name="coral" scale={0.62} position={[0,-2.9,0]} still={still}/>;
     default:return null;
   }
@@ -1207,7 +1213,6 @@ function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spo
     else if(spot.id==="marineford") marineford(v);
     else if(spot.id==="egghead") egghead(v);
     else if(spot.id==="loguetown") loguetown(v);
-    else if(spot.id==="skypiea") skypiea(v);
     else if(spot.id==="fishman-island") coral(v);
     else if(spot.id==="lost-navigation") wreck(v);
     return Array.from(v.batches);
@@ -1215,7 +1220,6 @@ function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spo
   const g = geography[spot.id];
   return <group position={[spot.x,-3,spot.z]} rotation-y={spot.yaw} scale={painted ? 1 : g.scale} userData={{isIslandRoot:true}}>
     {painted && <HarborModels id={spot.id} still={still} tier={tier}/>}
-    {painted && particles && spot.id==="skypiea" && <CloudShelf still={still}/>}
     {painted && spot.id==="fishman-island" && <PearlDome/>}
     {!painted && spot.id==="marineford" && <LocalFallback fallback={null}><MarineSign/></LocalFallback>}
     {!painted && batches.length>0 && batches.map(([shape,parts])=><Batch key={shape} shape={shape} parts={parts} still={still} detailed={close}/>)}
@@ -1233,13 +1237,12 @@ function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spo
 }
 
 // Serial port preload order (first port Water 7 warms behind the loading screen;
-// remaining ports stream strictly ONE AT A TIME during idle time, well before visible).
+// remaining surface ports stream strictly ONE AT A TIME during idle time).
+// Skypiea's sky island is NOT mounted on the blue sea; it opens via Knock Up Stream.
 const SERIAL_PORT_QUEUE = [
   "marineford_upgraded",
   "egghead_botanical",
   "logue",
-  "shandora",
-  "angel",
   "coral",
 ];
 
@@ -1259,6 +1262,8 @@ function Nearby({spot,phase,quality,still,assetTier}:{
     if(next!==lod)setLod(next);
   });
 
+  // Skypiea surface domain is open stormy ocean with the Knock Up Stream (no floating island here).
+  if(spot.id==="skypiea")return null;
   // Always use the startup-locked `assetTier` for model filenames — NEVER swap GLBs mid-voyage!
   if(spot.id==="home"){
     const errorFallback=<Landmark spot={spot} close={true} still={still} tier={assetTier} particles={quality.particles}/>;

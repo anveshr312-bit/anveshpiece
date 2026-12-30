@@ -20,6 +20,8 @@ function patchMaritimeWaterShader(water: Water) {
   const reef=ports.find(port=>port.id==="fishman-island")!;
   mat.uniforms.sunDirection = daylight.direction;
   mat.uniforms.uSunset = daylight.sunset;
+  mat.uniforms.uStorm = daylight.storm;
+  mat.uniforms.uLightning = daylight.lightning;
   mat.uniforms.uHorizon = daylight.horizon;
   mat.uniforms.uCoast = { value: new THREE.Vector3(0,0,-1) };
   mat.uniforms.uReef = { value:new THREE.Vector2(reef.x,reef.z) };
@@ -65,6 +67,8 @@ varying vec2 vSlope;
 varying float vHeight;
 uniform vec3 uHorizon;
 uniform float uSunset;
+uniform float uStorm;
+uniform float uLightning;
 uniform vec2 uReef;
 uniform vec3 uCoast;
 uniform vec3 uShipPos;
@@ -141,44 +145,31 @@ uniform float uShipActive;`
     float band = vHeight*(1.-smoothstep(193.,405.,distance)) + .34*fleck;
     band += .17*swell.x+.12*swell.y;
     // Natural low-saturation maritime water palette (real sea has weight & depth, never neon cyan)
-    vec3 trough = vec3(.004,.016,.048);
-    vec3 lagoon = vec3(.007,.062,.155);
-    vec3 crest = vec3(.018,.175,.225);
-    vec3 foamWhite = vec3(.66,.75,.79);
+    vec3 trough = mix(vec3(.004,.016,.048), vec3(.003,.007,.018), uStorm);
+    vec3 lagoon = mix(vec3(.007,.062,.155), vec3(.006,.024,.048), uStorm);
+    vec3 crest = mix(vec3(.018,.175,.225), vec3(.018,.055,.075), uStorm);
+    vec3 foamWhite = mix(vec3(.66,.75,.79), vec3(.52,.60,.66) + uLightning * .35, uStorm);
     vec3 bodyColor = mix(trough,lagoon,smoothstep(-1.58,.38,band));
-    bodyColor = mix(bodyColor,crest,smoothstep(.18,1.28,band)*.52);
+    bodyColor = mix(bodyColor,crest,smoothstep(.18,1.28,band)*(.52 + .22*uStorm));
     float lip = vHeight + .75*fleck;
     float harbor = (1.-atSea)*(1.-smoothstep(155.,270.,length(seaUV-vec2(0.,-216.))));
-    bodyColor = mix(bodyColor,vec3(.008,.106,.25),harbor*.53);
-    float cap = (1.-.94*harbor) * smoothstep(1.04,1.21,lip)
+    bodyColor = mix(bodyColor,vec3(.008,.106,.25),harbor*.38);
+    float cap = (1.-.94*harbor) * smoothstep(mix(1.04,.62,uStorm),mix(1.21,.96,uStorm),lip)
       * (.24+.65*smoothstep(-.04,.14,fleck+noise.y*.35)) * detailFade;
-    // Refracted light over shallow sand. Sample only within the local cove.
+    // Subtle, tightly-hugged coastal blend so islands sit naturally in the SAME ocean
+    // (no circular turquoise pancake and no artificial outer white breaker ring).
     vec2 coast = seaUV-uCoast.xy;
     float shore = length(coast)-uCoast.z;
-    shore += 2.4*sin(coast.x*.26+cos(coast.y*.31))+.78*cos(coast.y*.45+coast.x*.2);
-    float shoalScale=clamp(uCoast.z/32.,1.,3.4);
-    float shallow = 1.-smoothstep(2.,24.*shoalScale,shore);
+    shore += 3.2*sin(coast.x*.18+cos(coast.y*.23)) + 1.4*cos(coast.y*.31+coast.x*.14) + fleck*3.5;
+    float shoalScale=clamp(uCoast.z/48.,1.,2.2);
+    float shallow = (1.-smoothstep(-1.0, 9.5*shoalScale, shore)) * (1.-uStorm*.65);
     float breaker = 0.;
-    if(shallow>0.) {
-      vec2 bed = coast + 1.7*surfaceNormal.xz + .4*swell;
-      // Warp the wave fronts in different directions to avoid a tiled interference grid.
-      bed += 2.1*sin(bed.yx*.37 + sin(bed*.53 + time*.41)) + noise.xy*1.8;
-      float shelf = smoothstep(-1.2,1.1, sin(bed.y*.38)+cos(bed.x*.19+bed.y*.15)+fleck);
-      vec2 ripples=bed*.61+sin(bed.yx*.93+time);
-      float lace = abs(sin(ripples.x+time*.5)+cos(ripples.y-time*.42)
-                       +.68*sin(dot(ripples,vec2(.6,-1.1))));
-      // Dark reef heads appear between sand bars as the surface refracts.
-      float rock = smoothstep(.58,.86,sin(.45*bed.x)*cos(.49*bed.y)+.33*fleck);
-      vec3 sand = mix(vec3(.009,.14,.19),vec3(.038,.30,.28),shelf);
-      sand = mix(sand,vec3(.008,.09,.12),rock*(1.-.55*shelf));
-      sand += vec3(.08,.18,.15)*(1.-smoothstep(.022,.19,lace)) * (.28+.72*shelf);
-      bodyColor = mix(bodyColor,sand,shallow*.76);
-      float tide = shore/shoalScale + vHeight*1.45 + fleck*3.8 + .72*sin(time*2.7+coast.x*.65);
-      breaker = (1.-smoothstep(.24,1.6,abs(tide-1.2))) * (.42+.45*shelf)
-        + (1.-smoothstep(.08,.45,abs(tide-4.1))) * .32 * shelf;
+    if(shallow>0.005) {
+      vec3 coastalTint = mix(lagoon, vec3(.011,.085,.150), .45 + .45*clamp(fleck+.5,0.,1.));
+      bodyColor = mix(bodyColor, coastalTint, shallow * 0.28);
     }
-    // Thin darker strip at the land contact, even when the sun is behind it.
-    bodyColor *= 1.-.38*(1.-smoothstep(-2.,6.,shore));
+    // Thin darker ambient-occlusion strip right at the island cliff waterline
+    bodyColor *= 1.-.34*(1.-smoothstep(-2., 5.5, shore));
     float wakeFoam = 0.;
     if (uTrailCount > 1 && all(greaterThanEqual(seaUV,uBounds.xy)) && all(lessThanEqual(seaUV,uBounds.zw))) {
       float nearest = 1e6;
@@ -250,7 +241,8 @@ uniform float uShipActive;`
     float path = smoothstep(.962,1.,line + .024*fleck);
     float sparks = smoothstep(.08,.25,fleck + noise.x*.36 + vSlope.y);
     albedo += mix(vec3(1.,.94,.80), vec3(1.,.62,.21), uSunset)
-      * path * mix(0.32, 1.0, uSunset) * (.08 + 1.35 * sparks);
+      * path * mix(0.32, 1.0, uSunset) * (1. - uStorm) * (.08 + 1.35 * sparks);
+    albedo += vec3(0.18, 0.24, 0.34) * uLightning * fresnel * 1.4;
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<170.) {
       vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);

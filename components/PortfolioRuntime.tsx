@@ -12,6 +12,7 @@ import {
   useJourneyReadiness,
   useActiveEncounter,
   useVoyageSave,
+  useSkypieaAscent,
   JourneyPhase,
   journeyManager,
 } from "@/components/waves/systems/JourneyManager";
@@ -53,6 +54,10 @@ const DestinationChart = dynamic(
     import("@/components/navigation/DestinationChart").then(
       (m) => m.DestinationChart
     ),
+  { ssr: false }
+);
+const SkypieaArchiveHost = dynamic(
+  () => import("@/components/SkyArchive").then((m) => m.SkypieaArchiveHost),
   { ssr: false }
 );
 
@@ -123,7 +128,9 @@ export function PortfolioRuntime() {
   const readiness = useJourneyReadiness();
   const activeEncounter = useActiveEncounter();
   const voyageSave = useVoyageSave();
+  const skypieaAscent = useSkypieaAscent();
   const viewport = useMobileViewport();
+  const isSkypieaBusy = skypieaAscent !== "idle";
 
   const isPortraitBlocked = viewport.isPortraitBlocked;
 
@@ -212,7 +219,7 @@ export function PortfolioRuntime() {
   const wheel = useRef({time:-Infinity, amount:0});
   const applyScrollDelta = useCallback(
     (deltaProgressPx: number) => {
-      if (!isExploring || isChartOpen || isPortraitBlocked) return;
+      if (!isExploring || isChartOpen || isPortraitBlocked || journeyManager.skypieaAscent !== "idle") return;
 
       if (!hasScrolledOnce && Math.abs(deltaProgressPx) > 8) {
         setHasScrolledOnce(true);
@@ -300,6 +307,26 @@ export function PortfolioRuntime() {
         return;
       }
 
+      if (dest.id === "skypiea") {
+        if (dest.progressRange) {
+          const mid = (dest.progressRange[0] + dest.progressRange[1]) * 0.5;
+          const lap = Math.floor(Math.max(0, logicalProgressRef.current));
+          const target = lap + mid;
+          logicalProgressRef.current = target;
+          sailingProgressRef.current = target;
+          lastStateProgress.current = target;
+          setSailingProgress(target);
+          journeyManager.setSailingProgress(target);
+          // Let Sunny settle 2 frames onto Skypiea storm coordinates, then launch swap + Knock Up Stream
+          window.setTimeout(() => {
+            journeyManager.startSkypieaAscent(journeyManager.shipHeading);
+          }, 900);
+        } else {
+          journeyManager.startSkypieaAscent(journeyManager.shipHeading);
+        }
+        return;
+      }
+
       const status = resolveDestinationStatus(dest, voyageSave.discoveredPoneglyphs);
       if (status !== "available" && dest.encounterId) {
         // Move gently toward destination coordinates if defined, preserving voyage continuity
@@ -336,6 +363,11 @@ export function PortfolioRuntime() {
   const openNearbyEncounter = useCallback(() => {
     if (!nearbyDestination || !nearbyDestination.encounterId) return;
     audioManager.unlock();
+    if (nearbyDestination.id === "skypiea") {
+      audioManager.playSfx("menu-confirm");
+      journeyManager.startSkypieaAscent(journeyManager.shipHeading);
+      return;
+    }
     journeyManager.openDestinationEncounter({
       destinationId: nearbyDestination.id,
       encounterId: nearbyDestination.encounterId,
@@ -574,11 +606,16 @@ export function PortfolioRuntime() {
           progressRef={progressRef}
           sailingProgressRef={sailingProgressRef}
           isFreeRoam={false}
-          pausedByPanel={isChartOpen || isEncounterOpen || isPrologueActive}
+          pausedByPanel={isChartOpen || isEncounterOpen || isPrologueActive || skypieaAscent === "archive"}
           onPhaseChange={handlePhaseChange}
           onMistExitComplete={handleMistExitComplete}
         />
       ) : null}
+
+      {/* Classic Skypiea Sky Realm (mounted strictly after Knock Up Stream reaches the sky) */}
+      {skypieaAscent === "archive" && !isPortraitBlocked && (
+        <SkypieaArchiveHost onClose={() => journeyManager.exitSkypieaArchive()} />
+      )}
 
       {/* Main Menu (hidden/dissolved during Departure, Mist, Prologue, Exploring, Encounters) */}
       {(readiness.earthReady || isMainMenu || hasWebglFailure) && <MainMenu
@@ -612,7 +649,7 @@ export function PortfolioRuntime() {
       )}
 
       {/* Exploration HUD: Menu return + Log Pose Chart toggle + Contextual approach */}
-      {isExploring && !isPortraitBlocked && (
+      {isExploring && !isPortraitBlocked && !isSkypieaBusy && (
         <>
           {!isChartOpen && (
             <div
@@ -703,13 +740,16 @@ export function PortfolioRuntime() {
             >
               <span className="text-[#D6AB58]">◈</span>
               <span>
-                {nearbyDestination.title} —{" "}
-                {resolveDestinationStatus(
-                  nearbyDestination,
-                  voyageSave.discoveredPoneglyphs
-                ) === "locked"
-                  ? "Inspect Route"
-                  : "Investigate"}
+                {nearbyDestination.id === "skypiea"
+                  ? "Visit Skypiea — Ride Knock Up Stream"
+                  : `${nearbyDestination.title} — ${
+                      resolveDestinationStatus(
+                        nearbyDestination,
+                        voyageSave.discoveredPoneglyphs
+                      ) === "locked"
+                        ? "Inspect Route"
+                        : "Investigate"
+                    }`}
               </span>
             </button>
           )}
@@ -730,7 +770,7 @@ export function PortfolioRuntime() {
       )}
 
       <NauticalScrollBar
-        isVisible={isExploring && !isPortraitBlocked}
+        isVisible={isExploring && !isPortraitBlocked && !isSkypieaBusy}
         sailingProgress={sailingProgress}
         onScrollDelta={applyScrollDelta}
       />

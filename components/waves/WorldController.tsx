@@ -9,6 +9,7 @@ import { GlobeSystem } from "./systems/GlobeSystem";
 import { CloudSystem } from "./systems/CloudSystem";
 import { OceanSystem } from "./systems/OceanSystem";
 import { SunnySystem } from "./systems/SunnySystem";
+import { SkypieaStormSystem } from "./systems/SkypieaStormSystem";
 import { EnvironmentController } from "./systems/EnvironmentController";
 import { ReflectionTextSystem } from "./systems/ReflectionTextSystem";
 import { JourneyOrchestrator } from "./systems/JourneyOrchestrator";
@@ -173,6 +174,9 @@ export function WorldController({
                 enableParticles={qualityBudget.particles}
               />
             </React.Suspense>
+          </SystemErrorBoundary>
+          <SystemErrorBoundary name="skypiea-storm">
+            <SkypieaStormSystem reducedMotion={reducedMotion} />
           </SystemErrorBoundary>
           <SystemErrorBoundary name="reflection-title" onError={() => journeyManager.setTitleReady(true)}>
             <React.Suspense fallback={null}>

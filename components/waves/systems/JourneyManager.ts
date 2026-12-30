@@ -55,6 +55,8 @@ type MistListener = (intensity: number) => void;
 type EncounterListener = (encounter: EncounterSession | null) => void;
 type SaveListener = (save: VoyageSave) => void;
 type OrientationPauseListener = (paused: boolean) => void;
+export type SkypieaAscentState = "idle" | "swapping" | "ascending" | "archive";
+type SkypieaAscentListener = (state: SkypieaAscentState) => void;
 
 const INTRO_SEEN_SESSION_KEY = "op_intro_seen_session_v1";
 
@@ -87,6 +89,13 @@ class JourneyController {
   public orientationPaused = false;
   public voyageSave: VoyageSave = loadVoyageSave();
 
+  // Skypiea Knock Up Stream sequence state
+  public skypieaAscent: SkypieaAscentState = "idle";
+  public skypieaAscentProgress = 0;
+  public skypieaSwapFlash = 0;
+  public skypieaMerryY = 0;
+  public skypieaAnchor = { x: 0, z: 0, heading: 0 };
+
   // Tier-1 / Tier-2 readiness
   public earthReady = false;
   public earthError = false;
@@ -106,6 +115,7 @@ class JourneyController {
 
   // Plain objects instead of THREE.Vector3/2 so initial chunk does not bundle Three.js
   public shipPosition = { x: 43, y: -1, z: -191.2 };
+  public shipHeading = 5.7;
   public shipDirection = { x: -0.5506855, y: 0.8347127 };
   public shipMoving = false;
 
@@ -120,6 +130,47 @@ class JourneyController {
   private encounterListeners = new Set<EncounterListener>();
   private saveListeners = new Set<SaveListener>();
   private orientationPauseListeners = new Set<OrientationPauseListener>();
+  private skypieaAscentListeners = new Set<SkypieaAscentListener>();
+
+  public subscribeSkypieaAscent(listener: SkypieaAscentListener) {
+    this.skypieaAscentListeners.add(listener);
+    return () => {
+      this.skypieaAscentListeners.delete(listener);
+    };
+  }
+
+  public setSkypieaAscent(next: SkypieaAscentState) {
+    if (this.skypieaAscent === next) return;
+    this.skypieaAscent = next;
+    this.skypieaAscentListeners.forEach((l) => l(next));
+  }
+
+  public startSkypieaAscent(heading = 0) {
+    if (this.skypieaAscent !== "idle") return;
+    this.skypieaAnchor = {
+      x: this.shipPosition.x,
+      z: this.shipPosition.z,
+      heading,
+    };
+    this.skypieaAscentProgress = 0;
+    this.skypieaSwapFlash = 0;
+    this.skypieaMerryY = -1;
+    this.setSkypieaAscent("swapping");
+  }
+
+  public finishSkypieaArchive() {
+    if (this.skypieaAscent === "archive") return;
+    this.skypieaAscentProgress = 1;
+    this.skypieaSwapFlash = 0;
+    this.setSkypieaAscent("archive");
+  }
+
+  public exitSkypieaArchive() {
+    this.skypieaAscentProgress = 0;
+    this.skypieaSwapFlash = 0;
+    this.skypieaMerryY = 0;
+    this.setSkypieaAscent("idle");
+  }
 
   public get heroAssetsReady(): boolean {
     return (
@@ -529,4 +580,13 @@ export function useOrientationPaused() {
     return journeyManager.subscribeOrientationPause(setPaused);
   }, []);
   return paused;
+}
+
+export function useSkypieaAscent() {
+  const [state, setState] = useState<SkypieaAscentState>(journeyManager.skypieaAscent);
+  useEffect(() => {
+    setState(journeyManager.skypieaAscent);
+    return journeyManager.subscribeSkypieaAscent(setState);
+  }, []);
+  return state;
 }

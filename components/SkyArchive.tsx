@@ -33,10 +33,10 @@ interface Island {
 }
 
 const FINAL_ISLANDS: Island[] = [
-    { id: "philosophy", title: "Philosophy", image: "/images/philosophy.png", x: 555, y: 35, scale: 0.75, depth: 0.4, zIndex: 40 },
-    { id: "skills", title: "Skills / Gears", image: "/images/innovation.png", x: 137, y: 95, scale: 0.80, depth: 0.8, zIndex: 80 },
-    { id: "challenges", title: "Challenges", image: "/images/challenges.png", x: 703, y: 171, scale: 0.77, depth: 0.6, zIndex: 60 },
-    { id: "beyond", title: "Beyond Code", image: "/images/beyond_code.png", x: 766, y: 478, scale: 0.50, depth: 0.3, zIndex: 30 },
+    { id: "philosophy", title: "Philosophy", image: "/images/optimized/skypiea-philosophy.webp", x: 555, y: 35, scale: 0.75, depth: 0.4, zIndex: 40 },
+    { id: "skills", title: "Skills / Gears", image: "/images/optimized/skypiea-innovation.webp", x: 137, y: 95, scale: 0.80, depth: 0.8, zIndex: 80 },
+    { id: "challenges", title: "Challenges", image: "/images/optimized/skypiea-challenges.webp", x: 703, y: 171, scale: 0.77, depth: 0.6, zIndex: 60 },
+    { id: "beyond", title: "Beyond Code", image: "/images/optimized/skypiea-beyond.webp", x: 766, y: 478, scale: 0.50, depth: 0.3, zIndex: 30 },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -215,7 +215,7 @@ export default function SkyArchive({ onClose, progress }: Props) {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 1.5 }}
+            transition={{ duration: 0.65 }}
         >
             {/* 1. BACKGROUND CALIBRATION */}
             <motion.div
@@ -243,7 +243,7 @@ export default function SkyArchive({ onClose, progress }: Props) {
                     </div>
                 )}
                 <Image
-                    src="/images/skypiea_bg.png"
+                    src="/images/optimized/skypiea-bg.webp"
                     alt="Skypiea Background"
                     fill
                     className="object-cover pointer-events-none"
@@ -287,12 +287,13 @@ export default function SkyArchive({ onClose, progress }: Props) {
 
                 <div className="relative w-full h-full z-10">
                     <div className="absolute inset-0">
-                        <Image
-                            src="/images/skypiea.gif"
-                            alt="Skypiea Map"
-                            fill
-                            className="object-contain opacity-100 pointer-events-none"
-                            unoptimized
+                        <video
+                            src="/images/optimized/skypiea-map.mp4"
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                            className="w-full h-full object-contain opacity-100 pointer-events-none"
                         />
                     </div>
                     
@@ -359,7 +360,7 @@ export default function SkyArchive({ onClose, progress }: Props) {
                         )}
 
                         <div className="relative w-[180px] h-[180px] group-hover:scale-110 transition-transform duration-500">
-                            <Image src="/images/going_merry.png" alt="Going Merry" fill className="object-contain drop-shadow-2xl" />
+                            <Image src="/images/optimized/going-merry.webp" alt="Going Merry" fill className="object-contain drop-shadow-2xl" unoptimized />
                         </div>
                     </div>
                 </motion.div>
@@ -382,8 +383,8 @@ export default function SkyArchive({ onClose, progress }: Props) {
                                 animate={{ scale: 4, opacity: 0.6 }}
                                 transition={{ duration: 2, ease: "easeOut" }}
                                 style={{
-                                    left: `${Math.random() * 100}%`,
-                                    top: `${Math.random() * 100}%`,
+                                    left: `${((i * 37) % 90) + 5}%`,
+                                    top: `${((i * 53) % 85) + 5}%`,
                                     width: 500,
                                     height: 300
                                 }}
@@ -448,4 +449,17 @@ export default function SkyArchive({ onClose, progress }: Props) {
 
         </motion.div>
     );
+}
+
+/** Lazy-loaded self-contained wrapper so PortfolioRuntime doesn't import framer-motion directly. */
+export function SkypieaArchiveHost({ onClose }: { onClose: () => void }) {
+    const progress = useMotionValue(100);
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
+    return <SkyArchive onClose={onClose} progress={progress} />;
 }

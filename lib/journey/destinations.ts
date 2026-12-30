@@ -75,11 +75,10 @@ export const DESTINATIONS: DestinationDefinition[] = [
     id: "skypiea",
     title: "Skypiea",
     seaName: "White-White Sea (10,000m)",
-    status: "locked",
+    status: "available",
     encounterId: "skypiea",
-    unlockRequirements: ["Discover all 4 ancient Poneglyphs"],
     progressRange: [0.76, 0.84],
-    coordinatesLabel: "Upper Sky Stream",
+    coordinatesLabel: "Knock Up Stream",
     showInChart: true,
   },
   {
