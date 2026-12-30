@@ -26,6 +26,15 @@ export interface QualityBudget {
   allowPortPreload: boolean;
 }
 
+export interface TierChangeEvent {
+  tMs: number;
+  from: ResolvedQualityTier;
+  to: ResolvedQualityTier;
+  reason: string;
+  avgMs?: number;
+  p95Ms?: number;
+}
+
 export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
   lite: {
     tier: "lite",
@@ -48,7 +57,7 @@ export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
   },
   low: {
     tier: "low",
-    dpr: [0.75, 1.0],
+    dpr: [0.75, 0.9],
     waterResolution: 128,
     cloudSegments: 6,
     starsCount: 1200,
@@ -60,7 +69,7 @@ export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
     envMap: true,
     godRays: false,
     particles: true,
-    mirrorEveryNFrames: 4, // Update mirror every 4th frame at 128px, ship only
+    mirrorEveryNFrames: 4, // Runtime-adjusted mirror cadence without recreating Water
     fpsCap: 0,
     skipIntro: false,
     allowPortPreload: false,
@@ -79,7 +88,7 @@ export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
     envMap: true,
     godRays: false,
     particles: true,
-    mirrorEveryNFrames: 1,
+    mirrorEveryNFrames: 2,
     fpsCap: 0,
     skipIntro: false,
     allowPortPreload: true,
@@ -106,6 +115,7 @@ export const QUALITY_BUDGETS: Record<ResolvedQualityTier, QualityBudget> = {
 };
 
 const STORAGE_KEY = "op_graphics_settings_v1";
+const TIER_ORDER: ResolvedQualityTier[] = ["lite", "low", "medium", "high"];
 
 interface PersistedSettings {
   qualityMode: QualityMode;
@@ -124,6 +134,21 @@ function readLiteQueryParam(): boolean {
   }
 }
 
+function isOldEnvironment(
+  gpuRenderer?: string,
+  maxTextureSize?: number,
+  isWebGL2?: boolean
+): boolean {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  const isWin7 = /Windows NT 6\.1/i.test(ua);
+  return (
+    isWin7 ||
+    isWebGL2 === false ||
+    (typeof maxTextureSize === "number" && maxTextureSize < 4096) ||
+    Boolean(gpuRenderer && OLD_GPU_RE.test(gpuRenderer))
+  );
+}
+
 function detectInitialTier(
   gpuRenderer?: string,
   maxTextureSize?: number,
@@ -132,26 +157,13 @@ function detectInitialTier(
   if (typeof window === "undefined") return "medium";
   if (readLiteQueryParam()) return "lite";
 
-  const ua = navigator.userAgent || "";
-  const isWin7 = /Windows NT 6\.1/i.test(ua);
   const cores = navigator.hardwareConcurrency || 4;
   const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
   const isTouch = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
 
-  if (
-    isWin7 ||
-    isWebGL2 === false ||
-    (typeof maxTextureSize === "number" && maxTextureSize < 4096) ||
-    (gpuRenderer && OLD_GPU_RE.test(gpuRenderer))
-  ) {
-    return "lite";
-  }
-  if (cores <= 2 || (typeof mem === "number" && mem <= 2)) {
-    return "lite";
-  }
-  if (isTouch || cores <= 4 || (typeof mem === "number" && mem <= 4)) {
-    return "medium";
-  }
+  if (isOldEnvironment(gpuRenderer, maxTextureSize, isWebGL2)) return "lite";
+  if (cores <= 2 || (typeof mem === "number" && mem <= 2)) return "lite";
+  if (isTouch || cores <= 4 || (typeof mem === "number" && mem <= 4)) return "medium";
   return "high";
 }
 
@@ -163,29 +175,47 @@ function readSystemReducedMotion(): boolean {
 class GraphicsQualityController {
   public qualityMode: QualityMode = "auto";
   public resolvedTier: ResolvedQualityTier = "medium";
+  /**
+   * Locked ONCE at startup so runtime auto-tier changes NEVER swap GLB model files
+   * or tear down/recreate the Water mirror render target mid-voyage.
+   */
+  public assetTier: ResolvedQualityTier = "medium";
+  public initialCapTier: ResolvedQualityTier = "high";
+  public isModernDesktopGpu = true;
   public reducedMotionMode: ReducedMotionMode = "system";
   public systemReducedMotion = false;
   public gpuRenderer = "";
   public maxTextureSize = 4096;
   public isWebGL2 = true;
   public liteUnder20Fallback = false;
+  public tierLog: TierChangeEvent[] = [];
 
   private initialized = false;
+  private assetTierLocked = false;
   private listeners = new Set<() => void>();
   private fallbackListeners = new Set<(fallback: boolean) => void>();
 
-  // Rolling frame-time monitor for Auto mode & Lite-to-2D fallback
+  // Loading / shader-compile busy counter — recordSteadyFrame ignores busy frames + 3s after
+  private busyCount = 0;
+  private activeBusyReasons = new Map<string, number>();
+  private lastBusyEndMs = 0;
+
+  // Rolling steady-state hysteresis counters
   private frameWindow: number[] = [];
   private windowElapsedMs = 0;
+  private badWindowStreak = 0;
+  private goodWindowStreak = 0;
   private lastAdaptationMs = 0;
-  private steadyStateSinceMs = 0;
   private liteSlowSinceMs = 0;
 
   private ensureInit() {
     if (this.initialized || typeof window === "undefined") return;
     this.initialized = true;
     this.systemReducedMotion = readSystemReducedMotion();
-    this.resolvedTier = detectInitialTier();
+    const detected = detectInitialTier();
+    this.resolvedTier = detected;
+    this.assetTier = detected;
+    this.initialCapTier = detected;
 
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -201,6 +231,8 @@ class GraphicsQualityController {
           this.qualityMode = parsed.qualityMode;
           if (parsed.qualityMode !== "auto") {
             this.resolvedTier = parsed.qualityMode;
+            this.assetTier = parsed.qualityMode;
+            this.initialCapTier = parsed.qualityMode;
           }
         }
         if (
@@ -219,6 +251,8 @@ class GraphicsQualityController {
     if (readLiteQueryParam()) {
       this.qualityMode = "lite";
       this.resolvedTier = "lite";
+      this.assetTier = "lite";
+      this.initialCapTier = "lite";
       this.persist();
     }
 
@@ -230,9 +264,63 @@ class GraphicsQualityController {
       };
       mq.addEventListener?.("change", handler);
     }
+    this.syncWindowTierLog();
   }
 
-  /** Called once WebGL context is created so GPU string, max tex size & WebGL2 caps inform Auto tier. */
+  private syncWindowTierLog() {
+    if (typeof window === "undefined") return;
+    (window as unknown as { __anveshTierLog?: TierChangeEvent[] }).__anveshTierLog = this.tierLog;
+  }
+
+  private logTierChange(from: ResolvedQualityTier, to: ResolvedQualityTier, reason: string, avgMs?: number, p95Ms?: number) {
+    if (from === to) return;
+    const ev: TierChangeEvent = {
+      tMs: typeof performance !== "undefined" ? Math.round(performance.now()) : 0,
+      from,
+      to,
+      reason,
+      ...(avgMs !== undefined ? { avgMs: Math.round(avgMs * 10) / 10 } : {}),
+      ...(p95Ms !== undefined ? { p95Ms: Math.round(p95Ms * 10) / 10 } : {}),
+    };
+    this.tierLog.push(ev);
+    this.syncWindowTierLog();
+  }
+
+  /** Called by loaders/compilers so auto-tiering ignores asset decode & shader-compile frames. */
+  public beginBusy(reason: string) {
+    this.busyCount += 1;
+    this.activeBusyReasons.set(reason, (this.activeBusyReasons.get(reason) || 0) + 1);
+    this.frameWindow = [];
+    this.windowElapsedMs = 0;
+    this.badWindowStreak = 0;
+    this.goodWindowStreak = 0;
+  }
+
+  public endBusy(reason: string) {
+    if (this.busyCount > 0) this.busyCount -= 1;
+    const cur = this.activeBusyReasons.get(reason) || 0;
+    if (cur <= 1) this.activeBusyReasons.delete(reason);
+    else this.activeBusyReasons.set(reason, cur - 1);
+    this.lastBusyEndMs = typeof performance !== "undefined" ? performance.now() : 0;
+  }
+
+  public getBusyReason(): string | null {
+    if (this.busyCount > 0) {
+      const first = this.activeBusyReasons.keys().next().value;
+      return first || "loading";
+    }
+    if (this.lastBusyEndMs > 0 && typeof performance !== "undefined") {
+      const since = performance.now() - this.lastBusyEndMs;
+      if (since < 3000) return "post-load-settle";
+    }
+    return null;
+  }
+
+  public isBusy(): boolean {
+    return this.getBusyReason() !== null;
+  }
+
+  /** Called once WebGL context is created so GPU string, max tex size & WebGL2 caps lock initial assetTier. */
   public setRendererCaps(gl: WebGLRenderingContext | WebGL2RenderingContext) {
     this.ensureInit();
     try {
@@ -249,13 +337,27 @@ class GraphicsQualityController {
       // Keep safe defaults
     }
 
+    const isTouch =
+      typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)")?.matches ?? false);
+    this.isModernDesktopGpu = !isTouch && !isOldEnvironment(this.gpuRenderer, this.maxTextureSize, this.isWebGL2);
+
     if (this.qualityMode === "auto") {
       const detected = detectInitialTier(this.gpuRenderer, this.maxTextureSize, this.isWebGL2);
-      const order: ResolvedQualityTier[] = ["lite", "low", "medium", "high"];
-      if (order.indexOf(detected) < order.indexOf(this.resolvedTier)) {
-        this.resolvedTier = detected;
-        this.notify();
+      this.initialCapTier = detected;
+      if (!this.assetTierLocked) {
+        this.assetTierLocked = true;
+        if (TIER_ORDER.indexOf(detected) < TIER_ORDER.indexOf(this.resolvedTier)) {
+          const prev = this.resolvedTier;
+          this.resolvedTier = detected;
+          this.assetTier = detected;
+          this.logTierChange(prev, detected, `gpu-cap:${this.gpuRenderer || "unknown"}`);
+          this.notify();
+        } else {
+          this.assetTier = this.resolvedTier;
+        }
       }
+    } else {
+      this.assetTierLocked = true;
     }
   }
 
@@ -280,7 +382,9 @@ class GraphicsQualityController {
     return {
       qualityMode: this.qualityMode,
       resolvedTier: this.resolvedTier,
+      assetTier: this.assetTier,
       budget: QUALITY_BUDGETS[this.resolvedTier],
+      assetBudget: QUALITY_BUDGETS[this.assetTier],
       reducedMotionMode: this.reducedMotionMode,
       effectiveReducedMotion,
       gpuRenderer: this.gpuRenderer,
@@ -289,15 +393,22 @@ class GraphicsQualityController {
 
   public setQualityMode(mode: QualityMode) {
     this.ensureInit();
+    const prev = this.resolvedTier;
     this.qualityMode = mode;
     this.frameWindow = [];
     this.windowElapsedMs = 0;
-    this.steadyStateSinceMs = 0;
+    this.badWindowStreak = 0;
+    this.goodWindowStreak = 0;
     this.liteSlowSinceMs = 0;
-    this.resolvedTier =
+    const next =
       mode === "auto"
         ? detectInitialTier(this.gpuRenderer, this.maxTextureSize, this.isWebGL2)
         : mode;
+    this.resolvedTier = next;
+    // Explicit user change updates asset tier preference (persisted across reload)
+    this.assetTier = next;
+    this.initialCapTier = next;
+    this.logTierChange(prev, next, `user:${mode}`);
     if (this.liteUnder20Fallback && mode !== "auto") {
       this.liteUnder20Fallback = false;
       this.fallbackListeners.forEach((l) => l(false));
@@ -314,36 +425,38 @@ class GraphicsQualityController {
   }
 
   /**
-   * Feeds frame duration (ms) in Auto mode (or Lite fallback monitoring).
-   * Counts slow frames (ignores only tab-return spikes > 2500ms) and reacts within ~3 seconds:
-   * high -> medium -> low -> lite (and triggers 2D fallback if Lite stays < 20 FPS).
+   * Feeds steady-state frame duration (ms) in Auto mode:
+   * - Ignores ALL frames while loading/compiling AND for 3s after.
+   * - Downgrades ONLY after 3 bad windows in a row.
+   * - NEVER auto-drops a modern desktop GPU to "lite" (floor = "low").
+   * - Recovers slowly upward (5 consecutive good windows + 15s cooldown) without flip-flopping.
    */
   public recordSteadyFrame(deltaMs: number, isSteadyState: boolean) {
     if (!isSteadyState || (typeof document !== "undefined" && document.hidden)) {
       this.frameWindow = [];
       this.windowElapsedMs = 0;
-      this.steadyStateSinceMs = 0;
+      this.badWindowStreak = 0;
+      this.goodWindowStreak = 0;
       this.liteSlowSinceMs = 0;
       return;
     }
 
-    // Ignore only extreme tab-return freezes
-    if (deltaMs <= 0 || deltaMs > 2500) return;
-
-    const now = performance.now();
-    if (this.steadyStateSinceMs === 0) {
-      this.steadyStateSinceMs = now;
+    // Ignore loading/compiling frames and 3s post-load settle window
+    if (this.isBusy()) {
+      this.frameWindow = [];
+      this.windowElapsedMs = 0;
       return;
     }
 
-    // Brief 1.0s settle so first reveal frame does not double-trigger
-    if (now - this.steadyStateSinceMs < 1000) return;
+    // Ignore extreme tab-return freezes
+    if (deltaMs <= 0 || deltaMs > 2500) return;
 
+    const now = performance.now();
     this.frameWindow.push(deltaMs);
     this.windowElapsedMs += deltaMs;
 
-    // React within ~2.6s (even at 5-10 FPS, only 12-25 frames needed!)
-    if (this.windowElapsedMs < 2600 && this.frameWindow.length < 75) return;
+    // Evaluate ~2.5s windows (minimum 20 frames or 2.5s elapsed)
+    if (this.windowElapsedMs < 2500 && this.frameWindow.length < 75) return;
 
     const sorted = [...this.frameWindow].sort((a, b) => a - b);
     const avgMs = this.frameWindow.reduce((a, b) => a + b, 0) / this.frameWindow.length;
@@ -351,12 +464,12 @@ class GraphicsQualityController {
     this.frameWindow = [];
     this.windowElapsedMs = 0;
 
-    // If Lite itself stays below 20 FPS (>50ms avg) for sustained periods, notify 2D fallback (auto mode only)
+    // Lite-to-2D emergency fallback only if Auto started on Lite and stays < 20 FPS
     if (this.resolvedTier === "lite") {
-      if (this.qualityMode === "auto" && avgMs > 55) {
+      if (this.qualityMode === "auto" && !this.isModernDesktopGpu && avgMs > 55) {
         if (this.liteSlowSinceMs === 0) {
           this.liteSlowSinceMs = now;
-        } else if (now - this.liteSlowSinceMs >= 5000 && !this.liteUnder20Fallback) {
+        } else if (now - this.liteSlowSinceMs >= 6000 && !this.liteUnder20Fallback) {
           this.liteUnder20Fallback = true;
           this.fallbackListeners.forEach((l) => l(true));
         }
@@ -367,27 +480,52 @@ class GraphicsQualityController {
     }
 
     if (this.qualityMode !== "auto") return;
-    if (now - this.lastAdaptationMs < 3000) return;
 
-    // Downgrade promptly on sustained <28 FPS (avg > 36ms) or frequent hitches (p95 > 180ms)
-    if (avgMs > 36 || p95Ms > 180) {
-      const next: ResolvedQualityTier | null =
-        this.resolvedTier === "high"
-          ? "medium"
-          : this.resolvedTier === "medium"
-            ? "low"
-            : this.resolvedTier === "low"
-              ? "lite"
-              : null;
-      if (next) {
+    const isBadWindow = avgMs > 36 || p95Ms > 180;
+    const isGoodWindow = avgMs < 19 && p95Ms < 32;
+
+    if (isBadWindow) {
+      this.badWindowStreak += 1;
+      this.goodWindowStreak = 0;
+    } else if (isGoodWindow) {
+      this.goodWindowStreak += 1;
+      this.badWindowStreak = 0;
+    } else {
+      // Hysteresis deadband: do not flip-flop
+      this.badWindowStreak = 0;
+      this.goodWindowStreak = 0;
+    }
+
+    // Downgrade ONLY after 3 consecutive bad windows + 6s cooldown
+    if (this.badWindowStreak >= 3 && now - this.lastAdaptationMs >= 6000) {
+      const floorTier: ResolvedQualityTier = this.isModernDesktopGpu ? "low" : "lite";
+      const curIdx = TIER_ORDER.indexOf(this.resolvedTier);
+      const floorIdx = TIER_ORDER.indexOf(floorTier);
+      if (curIdx > floorIdx) {
+        const next = TIER_ORDER[curIdx - 1];
+        const prev = this.resolvedTier;
         this.resolvedTier = next;
+        this.badWindowStreak = 0;
         this.lastAdaptationMs = now;
+        this.logTierChange(prev, next, "3-bad-windows", avgMs, p95Ms);
         this.notify();
       }
-    } else if (avgMs < 18 && p95Ms < 30 && this.resolvedTier === "low") {
-      this.resolvedTier = "medium";
-      this.lastAdaptationMs = now;
-      this.notify();
+      return;
+    }
+
+    // Slow recovery upward after 5 consecutive good windows + 15s cooldown (capped at initialCapTier)
+    if (this.goodWindowStreak >= 5 && now - this.lastAdaptationMs >= 15000) {
+      const curIdx = TIER_ORDER.indexOf(this.resolvedTier);
+      const capIdx = TIER_ORDER.indexOf(this.initialCapTier);
+      if (curIdx < capIdx) {
+        const next = TIER_ORDER[curIdx + 1];
+        const prev = this.resolvedTier;
+        this.resolvedTier = next;
+        this.goodWindowStreak = 0;
+        this.lastAdaptationMs = now;
+        this.logTierChange(prev, next, "5-good-windows-recovery", avgMs, p95Ms);
+        this.notify();
+      }
     }
   }
 

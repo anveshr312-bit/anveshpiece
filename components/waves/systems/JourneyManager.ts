@@ -33,6 +33,7 @@ export interface ReadinessSnapshot {
   sunnyError: boolean;
   fooshaReady: boolean;
   fooshaError: boolean;
+  water7Ready: boolean;
   oceanReady: boolean;
   titleReady: boolean;
   shadersReady: boolean;
@@ -93,6 +94,7 @@ class JourneyController {
   public sunnyError = false;
   public fooshaReady = false;
   public fooshaError = false;
+  public water7Ready = false;
   public oceanReady = false;
   public titleReady = false;
   public shadersReady = false;
@@ -124,6 +126,7 @@ class JourneyController {
       this.earthReady &&
       this.sunnyReady &&
       this.fooshaReady &&
+      this.water7Ready &&
       this.oceanReady &&
       this.titleReady &&
       this.shadersReady
@@ -146,6 +149,7 @@ class JourneyController {
       sunnyError: this.sunnyError,
       fooshaReady: this.fooshaReady,
       fooshaError: this.fooshaError,
+      water7Ready: this.water7Ready,
       oceanReady: this.oceanReady,
       titleReady: this.titleReady,
       shadersReady: this.shadersReady,
@@ -226,6 +230,12 @@ class JourneyController {
     if (this.fooshaReady === ready && this.fooshaError === hasError) return;
     this.fooshaReady = ready;
     this.fooshaError = hasError;
+    this.notifyReadiness();
+  }
+
+  setWater7Ready(ready: boolean) {
+    if (this.water7Ready === ready) return;
+    this.water7Ready = ready;
     this.notifyReadiness();
   }
 

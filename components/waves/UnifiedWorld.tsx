@@ -85,7 +85,7 @@ export default React.memo(function UnifiedWorld({
   onPhaseChange,
   onMistExitComplete,
 }: UnifiedWorldProps) {
-  const { budget, effectiveReducedMotion } = useGraphicsQuality();
+  const { budget, assetBudget, effectiveReducedMotion } = useGraphicsQuality();
   const orientationPaused = useOrientationPaused();
   const [tabHidden, setTabHidden] = React.useState(false);
 
@@ -97,7 +97,8 @@ export default React.memo(function UnifiedWorld({
   }, []);
 
   const renderPaused = orientationPaused || tabHidden || pausedByPanel;
-  const isLite = budget.tier === "lite";
+  // Lock renderer antialias & lite frame-cap architecture to initial assetTier (never recreate WebGL context)
+  const isLiteAssets = assetBudget.tier === "lite";
 
   const cameraConfig = useMemo(
     () => ({
@@ -110,18 +111,18 @@ export default React.memo(function UnifiedWorld({
 
   const glConfig = useMemo(
     () => ({
-      antialias: budget.antialias,
+      antialias: assetBudget.antialias,
       powerPreference: "high-performance" as const,
       alpha: false,
       toneMapping: THREE.ACESFilmicToneMapping,
       toneMappingExposure: 0.88,
     }),
-    [budget.antialias]
+    [assetBudget.antialias]
   );
 
   const handleCreated = useCallback((state: RootState) => {
     state.gl.outputColorSpace = THREE.SRGBColorSpace;
-    state.gl.shadowMap.enabled = budget.shadows;
+    state.gl.shadowMap.enabled = assetBudget.shadows;
     state.gl.shadowMap.type = THREE.PCFSoftShadowMap;
     graphicsQuality.setRendererCaps(state.gl.getContext());
     const canvas = state.gl.domElement;
@@ -141,7 +142,7 @@ export default React.memo(function UnifiedWorld({
       },
       false
     );
-  }, [budget.shadows]);
+  }, [assetBudget.shadows]);
 
   return (
     <div
@@ -152,14 +153,14 @@ export default React.memo(function UnifiedWorld({
         <Canvas
           camera={cameraConfig}
           gl={glConfig}
-          shadows={budget.shadows}
+          shadows={assetBudget.shadows}
           dpr={budget.dpr}
-          frameloop={renderPaused ? "never" : isLite ? "demand" : "always"}
+          frameloop={renderPaused ? "never" : isLiteAssets ? "demand" : "always"}
           resize={{ debounce: 90 }}
           onCreated={handleCreated}
         >
           <CanvasOrientationSync paused={renderPaused} />
-          <FrameCapDriver fpsCap={budget.fpsCap} active={!renderPaused && isLite} />
+          <FrameCapDriver fpsCap={assetBudget.fpsCap} active={!renderPaused && isLiteAssets} />
           <WorldController
             progressRef={progressRef}
             sailingProgressRef={sailingProgressRef}

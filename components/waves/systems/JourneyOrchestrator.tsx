@@ -11,7 +11,7 @@ import {
 } from "./JourneyManager";
 import { graphicsQuality } from "./GraphicsQuality";
 import { SUNNY_GLB_PATH } from "./SunnySystem";
-import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH } from "./IslandSystem";
+import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH, preloadPortGltf, resolvePortUrl } from "./IslandSystem";
 import { TITLE_REFLECTION_PATH } from "./ReflectionTextSystem";
 import { audioManager } from "@/lib/audio/AudioManager";
 
@@ -53,27 +53,33 @@ export function JourneyOrchestrator({
     return () => document.removeEventListener("visibilitychange", onVisChange);
   }, []);
 
-  // Tier 2 progressive loading: only start GLB + title texture once Earth texture is decoded
+  // Tier 2 progressive loading behind the loading screen:
+  // Load Sunny, home (Foosha) AND the first port (Water 7) using the locked assetTier.
   useEffect(() => {
     if (!readiness.earthReady || tier2Triggered.current) return;
     tier2Triggered.current = true;
     onEnableTier2();
 
+    const useLite = graphicsQuality.assetTier === "lite";
+    graphicsQuality.beginBusy("load:hero-bundle");
     try {
       useGLTF.preload(SUNNY_GLB_PATH, "/draco/");
     } catch {
       // Suspense handles load
     }
     try {
-      // Never fetch the full Foosha GLB in Lite mode
-      const fooshaUrl =
-        graphicsQuality.resolvedTier === "lite" ? FOOSHA_LITE_GLB_PATH : FOOSHA_GLB_PATH;
-      useGLTF.preload(fooshaUrl, "/draco/");
+      preloadPortGltf(useLite ? FOOSHA_LITE_GLB_PATH : FOOSHA_GLB_PATH);
     } catch {
-      // Suspense handles load
+      // Handled by fallback timeout
     }
     try {
-      if (graphicsQuality.resolvedTier !== "lite") {
+      // First port (Water 7) loaded behind the loading screen via single shared cache
+      preloadPortGltf(resolvePortUrl("water7_cinematic", graphicsQuality.assetTier));
+    } catch {
+      // Handled by fallback timeout
+    }
+    try {
+      if (!useLite) {
         useTexture.preload(TITLE_REFLECTION_PATH);
       } else {
         journeyManager.setTitleReady(true);
@@ -89,10 +95,12 @@ export function JourneyOrchestrator({
     const timer = setTimeout(() => {
       if (!journeyManager.sunnyReady) journeyManager.setSunnyReady(true, true);
       if (!journeyManager.fooshaReady) journeyManager.setFooshaReady(true, true);
+      if (!journeyManager.water7Ready) journeyManager.setWater7Ready(true);
       if (!journeyManager.oceanReady) journeyManager.setOceanReady(true);
       if (!journeyManager.titleReady) journeyManager.setTitleReady(true);
       if (!journeyManager.shadersReady) journeyManager.setShadersReady(true);
-    }, 12000);
+      graphicsQuality.endBusy("load:hero-bundle");
+    }, 15000);
     return () => clearTimeout(timer);
   }, [readiness.earthReady, orientationPaused]);
 
@@ -102,6 +110,7 @@ export function JourneyOrchestrator({
       !readiness.earthReady ||
       !readiness.sunnyReady ||
       !readiness.fooshaReady ||
+      !readiness.water7Ready ||
       !readiness.oceanReady ||
       !readiness.titleReady ||
       shaderWarmupStarted.current
@@ -109,11 +118,17 @@ export function JourneyOrchestrator({
       return;
     }
     shaderWarmupStarted.current = true;
+    graphicsQuality.beginBusy("compile:hero");
 
     let cancelled = false;
-    const safetyTimer = setTimeout(() => {
-      if (!cancelled) journeyManager.setShadersReady(true);
-    }, 2200);
+    const finish = () => {
+      if (!cancelled) {
+        journeyManager.setShadersReady(true);
+        graphicsQuality.endBusy("compile:hero");
+        graphicsQuality.endBusy("load:hero-bundle");
+      }
+    };
+    const safetyTimer = setTimeout(finish, 2600);
 
     const anyGl = gl as unknown as {
       compileAsync?: (s: typeof scene, c: typeof camera) => Promise<void>;
@@ -122,17 +137,13 @@ export function JourneyOrchestrator({
     if (typeof anyGl.compileAsync === "function") {
       anyGl
         .compileAsync(scene, camera)
-        .then(() => {
-          if (!cancelled) journeyManager.setShadersReady(true);
-        })
-        .catch(() => {
-          if (!cancelled) journeyManager.setShadersReady(true);
-        })
+        .then(finish)
+        .catch(finish)
         .finally(() => clearTimeout(safetyTimer));
     } else {
       gl.compile(scene, camera);
       clearTimeout(safetyTimer);
-      journeyManager.setShadersReady(true);
+      finish();
     }
 
     return () => {
@@ -143,6 +154,7 @@ export function JourneyOrchestrator({
     readiness.earthReady,
     readiness.sunnyReady,
     readiness.fooshaReady,
+    readiness.water7Ready,
     readiness.oceanReady,
     readiness.titleReady,
     gl,

@@ -12,9 +12,12 @@ export interface PerfMetrics {
   geometries: number;
   heapMB: number | null;
   tier: string;
+  assetTier?: string;
   phase: string;
   lostCount: number;
   errors: number;
+  hitches?: number;
+  tierChanges?: number;
 }
 
 const DEFAULT_METRICS: PerfMetrics = {
@@ -27,9 +30,12 @@ const DEFAULT_METRICS: PerfMetrics = {
   geometries: 0,
   heapMB: null,
   tier: "auto",
+  assetTier: "auto",
   phase: "",
   lostCount: 0,
   errors: 0,
+  hitches: 0,
+  tierChanges: 0,
 };
 
 function getWin(): (Window & { __anveshPerf?: PerfMetrics; __anveshLost?: number; __anveshErr?: number }) | null {
@@ -81,7 +87,8 @@ export function PerfOverlay() {
       <div>FPS: <b>{metrics.fps}</b> · avg {metrics.avgMs}ms · worst {metrics.worstMs}ms</div>
       <div>Draws: <b>{metrics.draws}</b> · Tris: <b>{(metrics.tris / 1000).toFixed(1)}k</b></div>
       <div>Tex: {metrics.textures} · Geo: {metrics.geometries}{metrics.heapMB !== null ? ` · Heap: ${metrics.heapMB}MB` : ""}</div>
-      <div>Tier: <b>{metrics.tier}</b> · {metrics.phase}</div>
+      <div>Tier: <b>{metrics.tier}</b> (assets: {metrics.assetTier || metrics.tier}) · {metrics.phase}</div>
+      <div>Hitches&gt;100ms: {metrics.hitches || 0} · TierΔ: {metrics.tierChanges || 0}</div>
       {(metrics.lostCount > 0 || metrics.errors > 0) && (
         <div className="text-[#ff8a7a]">CtxLost: {metrics.lostCount} · Err: {metrics.errors}</div>
       )}

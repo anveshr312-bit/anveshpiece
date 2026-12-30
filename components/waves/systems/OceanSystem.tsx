@@ -10,7 +10,7 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
 import { daylight } from "./EnvironmentController";
-import type { ResolvedQualityTier } from "./GraphicsQuality";
+import { graphicsQuality, type ResolvedQualityTier } from "./GraphicsQuality";
 
 // Patch Three.js Water shader once per Water instance for rich maritime color depth,
 // clean Fresnel, title reflection contrast preservation, and hull/wake contact ripples.
@@ -379,23 +379,51 @@ export function OceanSystem({
   const oceanAlphaRef = useRef(0);
   const mirrorFrameRef = useRef(0);
 
+  // Lock Water architecture, render target resolution & anisotropy ONCE at mount.
+  // Runtime tier changes only adjust mirror update cadence via refs (NEVER recreate Water!).
+  const lockedRef = useRef<{
+    isLite: boolean;
+    waterRes: number;
+    aniso: number;
+    portrait: boolean;
+  } | null>(null);
+  if (!lockedRef.current) {
+    const assetTier = graphicsQuality.assetTier;
+    const isLite = assetTier === "lite" || waterResolution <= 0;
+    lockedRef.current = {
+      isLite,
+      waterRes: isLite ? 0 : Math.max(128, waterResolution),
+      aniso: Math.max(1, anisotropy),
+      portrait,
+    };
+  }
+  const locked = lockedRef.current;
+
+  const tierRef = useRef<ResolvedQualityTier>(tier);
+  const mirrorRateRef = useRef<number>(Math.max(1, mirrorEveryNFrames));
+  tierRef.current = tier;
+  mirrorRateRef.current = Math.max(1, mirrorEveryNFrames);
+
   // Load optimized seamless water normal map once
   const waterNormals = useMemo(() => {
     const loader = new THREE.TextureLoader();
+    graphicsQuality.beginBusy("tex:waternormals");
     const tex = loader.load(
       "/images/optimized/waternormals-v1.webp",
       () => {
+        graphicsQuality.endBusy("tex:waternormals");
         journeyManager.setOceanReady(true);
       },
       undefined,
       () => {
+        graphicsQuality.endBusy("tex:waternormals");
         journeyManager.setOceanReady(true);
       }
     );
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = anisotropy;
+    tex.anisotropy = locked.aniso;
     return tex;
-  }, [anisotropy]);
+  }, [locked.aniso]);
 
   useEffect(() => {
     return () => {
@@ -403,21 +431,21 @@ export function OceanSystem({
     };
   }, [waterNormals]);
 
-  const geometry = useMemo(() => oceanGrid(waterResolution >= 512 ? 160 : 96), [waterResolution]);
+  const geometry = useMemo(() => oceanGrid(locked.waterRes >= 512 ? 160 : 96), [locked.waterRes]);
   useEffect(() => {
     return () => {
       geometry.dispose();
     };
   }, [geometry]);
 
-  // Construct Water imperatively ONLY when resolution changes; cleanly dispose previous renderTarget/material
+  // Construct Water ONCE for the entire voyage; runtime tier changes only adjust mirrorEveryNFrames & island masking
   useEffect(() => {
-    if (tier === "lite" || waterResolution <= 0) return;
+    if (locked.isLite) return;
     const host = groupRef.current;
     if (!host) return;
 
-    const texW = Math.max(128, waterResolution);
-    const texH = portrait ? Math.max(192, waterResolution) : Math.max(128, waterResolution);
+    const texW = locked.waterRes;
+    const texH = locked.portrait ? Math.max(192, locked.waterRes) : locked.waterRes;
     const water = new Water(geometry, {
       textureWidth: texW,
       textureHeight: texH,
@@ -432,15 +460,12 @@ export function OceanSystem({
     water.position.set(0, -3, 0);
     water.visible = false;
 
-    if(waterResolution>=512)(water.material as THREE.ShaderMaterial).defines.FILTER_MIRROR=1;
+    if (locked.waterRes >= 512) (water.material as THREE.ShaderMaterial).defines.FILTER_MIRROR = 1;
     patchMaritimeWaterShader(water);
 
-    // Guard reflection render pass when ocean is invisible OR fully obscured behind Prologue mist.
-    // On Low tier, update mirror only every 4th frame at 128px, hiding islands (ship + title only!).
     const origOnBeforeRender = water.onBeforeRender;
     let cachedTitleMesh: THREE.Object3D | undefined;
     const mirrorHidden: THREE.Object3D[] = [];
-    const islandsOnlyShip = tier === "low";
     water.onBeforeRender = function (renderer, sc, cam, geo, mat, grp) {
       if (
         oceanAlphaRef.current <= 0.02 ||
@@ -448,8 +473,9 @@ export function OceanSystem({
       ) {
         return;
       }
-      if (mirrorEveryNFrames > 1) {
-        mirrorFrameRef.current = (mirrorFrameRef.current + 1) % mirrorEveryNFrames;
+      const rate = mirrorRateRef.current;
+      if (rate > 1) {
+        mirrorFrameRef.current = (mirrorFrameRef.current + 1) % rate;
         if (mirrorFrameRef.current !== 0) return;
       }
       if (!cachedTitleMesh) {
@@ -459,10 +485,11 @@ export function OceanSystem({
       if (cachedTitleMesh && shouldReflect) {
         cachedTitleMesh.visible = true;
       }
+      const hideIslandsInMirror = tierRef.current === "low";
       mirrorHidden.length = 0;
       sc.traverse((obj) => {
         if (!obj.visible) return;
-        if (obj.userData?.skipMirror || (islandsOnlyShip && obj.userData?.isIslandRoot)) {
+        if (obj.userData?.skipMirror || (hideIslandsInMirror && obj.userData?.isIslandRoot)) {
           obj.visible = false;
           mirrorHidden.push(obj);
         }
@@ -492,7 +519,7 @@ export function OceanSystem({
       }
       mat.dispose();
     };
-  }, [geometry, waterNormals, waterResolution, scene, portrait, tier, mirrorEveryNFrames]);
+  }, [geometry, waterNormals, locked]);
 
   useFrame(({camera, clock}, delta) => {
     const water = waterRef.current;
@@ -629,7 +656,7 @@ export function OceanSystem({
     );
   });
 
-  if (tier === "lite" || waterResolution <= 0) {
+  if (locked.isLite) {
     return (
       <LiteOcean
         phaseInfoRef={phaseInfoRef}

@@ -5,10 +5,11 @@ import { useGLTF, useTexture } from "@react-three/drei";
 import { daylight } from "./EnvironmentController";
 import * as THREE from "three";
 import { ports, homePort, geography } from "./WorldTrajectory";
-import { useFrame } from "@react-three/fiber";
-import type { QualityBudget } from "./GraphicsQuality";
+import { useFrame, useThree } from "@react-three/fiber";
+import { graphicsQuality, type QualityBudget } from "./GraphicsQuality";
 import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager } from "./JourneyManager";
+import { getSharedGLTFLoader } from "@/lib/three/gltfLoader";
 
 export const FOOSHA_GLB_PATH = "/models/ports/foosha_botanical.glb";
 export const FOOSHA_LITE_GLB_PATH = "/models/ports/foosha_botanical-lite.glb";
@@ -25,6 +26,348 @@ const LITE_AVAILABLE = new Set([
 function resolvePortGlbName(baseName: string, tier?: string): string {
   return tier === "lite" && LITE_AVAILABLE.has(baseName) ? `${baseName}-lite` : baseName;
 }
+
+export function resolvePortUrl(baseName: string, assetTier?: string): string {
+  return `/models/ports/${resolvePortGlbName(baseName, assetTier)}.glb`;
+}
+
+// Single shared cache of parsed & material-patched GLTF port assets so warmGltfOnGpu + PortModel
+// NEVER double-parse, duplicate GPU textures, or trigger shader recompiles on mount.
+type PortFlow = { mat: THREE.MeshStandardMaterial; tex: THREE.Texture; kind: "falls" | "foam" };
+type PortGltfAsset = {
+  scene: THREE.Object3D;
+  animations: THREE.AnimationClip[];
+  animatedFlows: PortFlow[];
+  extraTex: THREE.Texture[];
+  patched: boolean;
+};
+const portGltfCache = new Map<string, PortGltfAsset>();
+const portGltfInflight = new Map<string, Promise<PortGltfAsset>>();
+const warmedPortUrls = new Set<string>();
+
+function patchPortAssetOnce(asset: PortGltfAsset, baseName: string): void {
+  if (asset.patched) return;
+  asset.patched = true;
+  const isFooshaBot = baseName.startsWith("foosha_botanical");
+  const isEggheadBot = baseName.startsWith("egghead_botanical");
+  const isWater7 = baseName.startsWith("water7_cinematic");
+  const isMarineford = baseName.startsWith("marineford_upgraded");
+  const skipRe = isFooshaBot ? FOOSHA_SKIP_MESH_RE : isEggheadBot ? EGGHEAD_SKIP_MESH_RE : undefined;
+
+  asset.scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    if (skipRe && skipRe.test(child.name || "")) {
+      child.visible = false;
+      return;
+    }
+    const childName = child.name || "";
+    const isFoliageOrClutter =
+      /canopy|leaves|palm|grass|fern|plant|bush|flower|dais|butter|cornflower|cloud/i.test(childName);
+    if (/wild grasses|fern banks|plant0[123]/i.test(childName)) {
+      child.userData.skipMirror = true;
+    }
+    child.receiveShadow =
+      !isFoliageOrClutter && (isFooshaBot || isEggheadBot || isWater7 || isMarineford);
+    child.castShadow = false;
+
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    for (const mat of mats) {
+      const mn = (mat.name || "").toLowerCase();
+      if (mat.name && mat.name.includes("Aerial perspective")) {
+        child.visible = false;
+      }
+      if (
+        isFooshaBot &&
+        /jiaban03_sky|yrd_ykt_water|3v3_skybox|skybox_sun|fresh shoots|daisies|buttercups|cornflowers/i.test(
+          mn
+        )
+      ) {
+        child.visible = false;
+      }
+      if (isEggheadBot && /stg_22_bs_sunny_alpha/i.test(mn)) {
+        child.visible = false;
+      }
+      if (mat.map) {
+        mat.map.anisotropy = 4;
+        if (
+          mat.name &&
+          (mat.name.startsWith("W7_Stone") ||
+            mat.name.startsWith("W7_Roof") ||
+            mat.name.startsWith("W7_Wood") ||
+            mat.name.startsWith("W7_Falls") ||
+            mat.name.startsWith("W7_Foam"))
+        ) {
+          mat.map.wrapS = THREE.RepeatWrapping;
+          mat.map.wrapT = THREE.RepeatWrapping;
+        }
+      }
+      if (mat.normalMap) {
+        mat.normalMap.anisotropy = 4;
+        mat.normalMap.wrapS = THREE.RepeatWrapping;
+        mat.normalMap.wrapT = THREE.RepeatWrapping;
+      }
+      if (mat.isMeshStandardMaterial && isMarineford) {
+        mat.envMapIntensity = 0.68;
+        if (mn.includes("leaves")) {
+          mat.side = THREE.DoubleSide;
+          mat.alphaTest = 0.35;
+        }
+        mat.needsUpdate = true;
+        continue;
+      }
+      if (mat.isMeshStandardMaterial && (isFooshaBot || isEggheadBot)) {
+        mat.envMapIntensity = isEggheadBot ? 0.72 : 0.68;
+        const isMask =
+          mat.alphaTest > 0 ||
+          mn.includes("alpha") ||
+          mn.includes("leaves") ||
+          mn.includes("grass") ||
+          mn.includes("bracken") ||
+          mn.includes("dais") ||
+          mn.includes("butter") ||
+          mn.includes("cornflower") ||
+          mn.includes("canopy") ||
+          mn.includes("palm");
+        const isBlendGlass =
+          mn.includes("ion glass") ||
+          mn.includes("glassdome") ||
+          mn.includes("tube") ||
+          mn.includes("5_glass");
+        if (isMask && !isBlendGlass && !mn.includes("noalpha")) {
+          mat.side = THREE.DoubleSide;
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+          mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.58, 0.88);
+        } else if (isBlendGlass) {
+          mat.transparent = true;
+          mat.depthWrite = false;
+          mat.side = THREE.DoubleSide;
+        }
+        mat.needsUpdate = true;
+        continue;
+      }
+      if (mat.isMeshStandardMaterial && isWater7) {
+        mat.envMapIntensity = 0.68;
+        const mraw = mat.name || "";
+        const hasVcolAttr = !!child.geometry.getAttribute("color");
+        if (
+          hasVcolAttr &&
+          (mraw.startsWith("W7_Trim") || mraw.startsWith("W7_Stucco") || mraw.startsWith("W7_Shore"))
+        ) {
+          mat.vertexColors = true;
+        } else {
+          mat.vertexColors = false;
+        }
+        if (mraw.startsWith("W7_Falls")) {
+          mat.side = THREE.DoubleSide;
+          mat.transparent = true;
+          mat.opacity = 0.93;
+          mat.depthWrite = false;
+          mat.color.set("#9ce9ff");
+          mat.emissive.set("#168ec4");
+          mat.emissiveIntensity = 0.38;
+          if (mat.map) {
+            const flowTex = mat.map.clone();
+            flowTex.wrapS = THREE.RepeatWrapping;
+            flowTex.wrapT = THREE.RepeatWrapping;
+            flowTex.anisotropy = 4;
+            flowTex.needsUpdate = true;
+            mat.map = flowTex;
+            asset.extraTex.push(flowTex);
+            asset.animatedFlows.push({ mat, tex: flowTex, kind: "falls" });
+          }
+        } else if (mraw.startsWith("W7_Foam")) {
+          mat.side = THREE.DoubleSide;
+          if (mat.map) {
+            const foamTex = mat.map.clone();
+            foamTex.wrapS = THREE.RepeatWrapping;
+            foamTex.wrapT = THREE.RepeatWrapping;
+            foamTex.anisotropy = 4;
+            foamTex.needsUpdate = true;
+            mat.map = foamTex;
+            asset.extraTex.push(foamTex);
+            asset.animatedFlows.push({ mat, tex: foamTex, kind: "foam" });
+          }
+        } else if (mraw.includes("-Alpha")) {
+          mat.side = THREE.DoubleSide;
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+        }
+        mat.needsUpdate = true;
+        continue;
+      }
+      if (mat.isMeshBasicMaterial) {
+        const colorGrade = baseName === "shandora" ? 1.2 : 1;
+        mat.toneMapped = false;
+        mat.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+          shader.uniforms.uEvening = daylight.sunset;
+          shader.uniforms.uGrade = { value: colorGrade };
+          shader.fragmentShader =
+            "uniform float uGrade;uniform float uEvening;\n" +
+            shader.fragmentShader.replace(
+              "#include <color_fragment>",
+              `#include <color_fragment>
+          float ink=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+          diffuseColor.rgb=max(vec3(0.),mix(vec3(ink),diffuseColor.rgb,uGrade)*uGrade-(uGrade-1.)*.14);
+          diffuseColor.rgb *= mix(vec3(1.06,1.07,1.08),vec3(1.17,.87,.77),uEvening);`
+            );
+        };
+      }
+    }
+  });
+}
+
+function baseNameFromUrl(url: string): string {
+  const file = url.split("/").pop() || "";
+  return file.replace(/\.glb$/i, "");
+}
+
+export function preloadPortGltf(url: string): void {
+  void loadPortGltfOnce(url).catch(() => {
+    // Handled by fallback timeout or component mount retry
+  });
+}
+
+function loadPortGltfOnce(url: string): Promise<PortGltfAsset> {
+  const hit = portGltfCache.get(url);
+  if (hit) return Promise.resolve(hit);
+  const pending = portGltfInflight.get(url);
+  if (pending) return pending;
+
+  const baseName = baseNameFromUrl(url);
+  const p = getSharedGLTFLoader()
+    .then(
+      (loader) =>
+        new Promise<PortGltfAsset>((resolve, reject) => {
+          loader.load(
+            url,
+            (gltf) => {
+              const asset: PortGltfAsset = {
+                scene: gltf.scene,
+                animations: gltf.animations || [],
+                animatedFlows: [],
+                extraTex: [],
+                patched: false,
+              };
+              patchPortAssetOnce(asset, baseName);
+              portGltfCache.set(url, asset);
+              portGltfInflight.delete(url);
+              resolve(asset);
+            },
+            undefined,
+            (err) => {
+              portGltfInflight.delete(url);
+              reject(err);
+            }
+          );
+        })
+    )
+    .catch((err) => {
+      portGltfInflight.delete(url);
+      throw err;
+    });
+  portGltfInflight.set(url, p);
+  return p;
+}
+
+async function warmGltfOnGpu(
+  url: string,
+  gl: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  label: string
+): Promise<void> {
+  if (warmedPortUrls.has(url)) return;
+  warmedPortUrls.add(url);
+  graphicsQuality.beginBusy(label);
+  let attached = false;
+  let objRef: THREE.Object3D | null = null;
+  try {
+    const gltf = await loadPortGltfOnce(url);
+    objRef = gltf.scene;
+    const initTex = (gl as unknown as { initTexture?: (t: THREE.Texture) => void }).initTexture;
+    const seen = new Set<THREE.Texture>();
+    gltf.scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        const rec = m as unknown as Record<string, unknown>;
+        for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"]) {
+          const tex = rec[k];
+          if (tex instanceof THREE.Texture && !seen.has(tex)) {
+            seen.add(tex);
+            if (typeof initTex === "function") {
+              try {
+                initTex.call(gl, tex);
+              } catch {
+                // Older driver guard
+              }
+            }
+          }
+        }
+      }
+    });
+    // Temporarily attach patched scene far off-screen inside the REAL scene so
+    // compileAsync compiles EXACT shader variants (lights, fog, IBL, shadows, toneMapping).
+    const prevParent = gltf.scene.parent;
+    if (!prevParent) {
+      gltf.scene.position.set(0, -50000, 0);
+      gltf.scene.visible = true;
+      scene.add(gltf.scene);
+      attached = true;
+    }
+    const compileAsync = (
+      gl as unknown as { compileAsync?: (s: THREE.Scene, c: THREE.Camera) => Promise<void> }
+    ).compileAsync;
+    if (typeof compileAsync === "function") {
+      try {
+        await compileAsync.call(gl, scene, camera);
+      } catch {
+        gl.compile(scene, camera);
+      }
+    } else {
+      gl.compile(scene, camera);
+    }
+  } catch {
+    // Allow fallback/on-demand load if warm fails
+    warmedPortUrls.delete(url);
+  } finally {
+    if (attached && objRef) {
+      scene.remove(objRef);
+      objRef.position.set(0, 0, 0);
+    }
+    graphicsQuality.endBusy(label);
+  }
+}
+
+function usePortGltf(url: string): PortGltfAsset | null {
+  const [asset, setAsset] = useState<PortGltfAsset | null>(() => portGltfCache.get(url) ?? null);
+  React.useEffect(() => {
+    const hit = portGltfCache.get(url);
+    if (hit) {
+      setAsset(hit);
+      return;
+    }
+    let cancelled = false;
+    graphicsQuality.beginBusy(`load:${url.split("/").pop() || "port"}`);
+    loadPortGltfOnce(url)
+      .then((loaded) => {
+        if (!cancelled) setAsset(loaded);
+      })
+      .catch((err) => {
+        console.warn("Port GLB failed to load:", url, err);
+      })
+      .finally(() => {
+        graphicsQuality.endBusy(`load:${url.split("/").pop() || "port"}`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+  return asset;
+}
+
+const PAINTED_IDS = new Set(["home","water-7","marineford","egghead","loguetown","skypiea","fishman-island"]);
 
 // Exclude baked dome/sea/sky helper meshes from rendering AND Box3 land normalization.
 // Also cull sub-pixel wildflower/blade-of-grass scatter on Foosha from afar (~44K tris × 2 passes!).
@@ -615,149 +958,30 @@ function skyArchipelago(v:Village){
   }
 }
 
-// Mesh copies share immutable geometry and textures from the loader cache.
-// Keep the original painted lighting and tint it with the voyage's sun.
+// Reuse the already material-patched scene directly from portGltfCache
+// (zero mat.clone(), zero needsUpdate=true, zero shader recompile on mount!).
 function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
   name:string; scale?:number; targetWidth?:number; position:[number,number,number]; turn?:number; still?:boolean;
 }) {
-  const {scene,animations}=useGLTF("/models/ports/"+name+".glb","/draco/");
+  const url = "/models/ports/" + name + ".glb";
+  const gltf = usePortGltf(url);
   const flowTime=useRef(0);
-  const {model,mixer,animatedFlows,extraTex,normScale,offsetX,offsetZ}=useMemo(()=>{
-    const copy=scene.clone();
-    const animatedFlows:Array<{mat:THREE.MeshStandardMaterial;tex:THREE.Texture;kind:"falls"|"foam"}>=[];
-    const extraTex:THREE.Texture[]=[];
+  const {model,mixer,animatedFlows,normScale,offsetX,offsetZ}=useMemo(()=>{
+    if (!gltf) {
+      return {
+        model: null as THREE.Object3D | null,
+        mixer: null as THREE.AnimationMixer | null,
+        animatedFlows: [] as PortFlow[],
+        normScale: scale,
+        offsetX: 0,
+        offsetZ: 0,
+      };
+    }
+    patchPortAssetOnce(gltf, name);
+    const copy = gltf.scene;
     const isFooshaBot = name.startsWith("foosha_botanical");
     const isEggheadBot = name.startsWith("egghead_botanical");
-    const isWater7 = name.startsWith("water7_cinematic");
-    const isMarineford = name.startsWith("marineford_upgraded");
     const skipRe = isFooshaBot ? FOOSHA_SKIP_MESH_RE : isEggheadBot ? EGGHEAD_SKIP_MESH_RE : undefined;
-
-    copy.traverse(child=>{
-      if(!(child instanceof THREE.Mesh))return;
-      if (skipRe && skipRe.test(child.name || "")) {
-        child.visible = false;
-        return;
-      }
-      // Never shadow-map or cast shadows on huge island GLBs or alpha-cutout foliage (massive FPS win!)
-      const childName = child.name || "";
-      const isFoliageOrClutter = /canopy|leaves|palm|grass|fern|plant|bush|flower|dais|butter|cornflower|cloud/i.test(childName);
-      if (/wild grasses|fern banks|plant0[123]/i.test(childName)) {
-        child.userData.skipMirror = true;
-      }
-      child.receiveShadow = !isFoliageOrClutter && (isFooshaBot || isEggheadBot || isWater7 || isMarineford);
-      child.castShadow = false;
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      const cloned = mats.map(raw => {
-        const mat = raw.clone();
-        const mn = (mat.name || "").toLowerCase();
-        if (mat.name && mat.name.includes("Aerial perspective")) {
-          child.visible = false;
-        }
-        // Also hide baked sky/sea/cloud helpers by material name (catches joined/renamed meshes in -lite GLBs)
-        if (isFooshaBot && /jiaban03_sky|yrd_ykt_water|3v3_skybox|skybox_sun/i.test(mn)) {
-          child.visible = false;
-        }
-        if (mat.map) {
-          mat.map.anisotropy = 4;
-          if (mat.name && (mat.name.startsWith("W7_Stone") || mat.name.startsWith("W7_Roof") || mat.name.startsWith("W7_Wood") || mat.name.startsWith("W7_Falls") || mat.name.startsWith("W7_Foam"))) {
-            mat.map.wrapS = THREE.RepeatWrapping;
-            mat.map.wrapT = THREE.RepeatWrapping;
-          }
-        }
-        if (mat.normalMap) {
-          mat.normalMap.anisotropy = 4;
-          mat.normalMap.wrapS = THREE.RepeatWrapping;
-          mat.normalMap.wrapT = THREE.RepeatWrapping;
-        }
-        if (mat.isMeshStandardMaterial && isMarineford) {
-          mat.envMapIntensity = 0.68;
-          if (mn.includes("leaves")) {
-            mat.side = THREE.DoubleSide;
-            mat.alphaTest = 0.35;
-          }
-          mat.needsUpdate = true;
-          return mat;
-        }
-        if (mat.isMeshStandardMaterial && (isFooshaBot || isEggheadBot)) {
-          mat.envMapIntensity = isEggheadBot ? 0.72 : 0.68;
-          const isMask = mat.alphaTest > 0 || mn.includes("alpha") || mn.includes("leaves") || mn.includes("grass") || mn.includes("bracken") || mn.includes("dais") || mn.includes("butter") || mn.includes("cornflower") || mn.includes("canopy") || mn.includes("palm");
-          const isBlendGlass = mn.includes("ion glass") || mn.includes("glassdome") || mn.includes("tube") || mn.includes("5_glass");
-          if (isMask && !isBlendGlass && !mn.includes("noalpha")) {
-            mat.side = THREE.DoubleSide;
-            mat.alphaTest = 0.42;
-            mat.transparent = false;
-            mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.58, 0.88);
-          } else if (isBlendGlass) {
-            mat.transparent = true;
-            mat.depthWrite = false;
-            mat.side = THREE.DoubleSide;
-          }
-          mat.needsUpdate = true;
-          return mat;
-        }
-        if (mat.isMeshStandardMaterial && isWater7) {
-          mat.envMapIntensity = 0.68;
-          const mraw = mat.name || "";
-          const hasVcolAttr = !!child.geometry.getAttribute("color");
-          if (hasVcolAttr && (mraw.startsWith("W7_Trim") || mraw.startsWith("W7_Stucco") || mraw.startsWith("W7_Shore"))) {
-            mat.vertexColors = true;
-          } else {
-            mat.vertexColors = false;
-          }
-          if (mraw.startsWith("W7_Falls")) {
-            mat.side = THREE.DoubleSide;
-            mat.transparent = true;
-            mat.opacity = 0.93;
-            mat.depthWrite = false;
-            mat.color.set("#9ce9ff");
-            mat.emissive.set("#168ec4");
-            mat.emissiveIntensity = 0.38;
-            if (mat.map) {
-              const flowTex = mat.map.clone();
-              flowTex.wrapS = THREE.RepeatWrapping;
-              flowTex.wrapT = THREE.RepeatWrapping;
-              flowTex.anisotropy = 4;
-              flowTex.needsUpdate = true;
-              mat.map = flowTex;
-              extraTex.push(flowTex);
-              animatedFlows.push({mat, tex: flowTex, kind: "falls"});
-            }
-          } else if (mraw.startsWith("W7_Foam")) {
-            mat.side = THREE.DoubleSide;
-            if (mat.map) {
-              const foamTex = mat.map.clone();
-              foamTex.wrapS = THREE.RepeatWrapping;
-              foamTex.wrapT = THREE.RepeatWrapping;
-              foamTex.anisotropy = 4;
-              foamTex.needsUpdate = true;
-              mat.map = foamTex;
-              extraTex.push(foamTex);
-              animatedFlows.push({mat, tex: foamTex, kind: "foam"});
-            }
-          } else if (mraw.includes("-Alpha")) {
-            mat.side = THREE.DoubleSide;
-            mat.alphaTest = 0.42;
-            mat.transparent = false;
-          }
-          mat.needsUpdate = true;
-          return mat;
-        }
-        if(!mat.isMeshBasicMaterial)return mat;
-        const colorGrade=name==="shandora"?1.2:1;
-        mat.toneMapped=false;
-        mat.onBeforeCompile=(shader:THREE.WebGLProgramParametersWithUniforms)=>{
-          shader.uniforms.uEvening=daylight.sunset;
-          shader.uniforms.uGrade={value:colorGrade};
-          shader.fragmentShader="uniform float uGrade;uniform float uEvening;\n"+shader.fragmentShader.replace(
-            "#include <color_fragment>", `#include <color_fragment>
-          float ink=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-          diffuseColor.rgb=max(vec3(0.),mix(vec3(ink),diffuseColor.rgb,uGrade)*uGrade-(uGrade-1.)*.14);
-          diffuseColor.rgb *= mix(vec3(1.06,1.07,1.08),vec3(1.17,.87,.77),uEvening);`);
-        };
-        return mat;
-      });
-      child.material = Array.isArray(child.material) ? cloned : cloned[0];
-    });
 
     // Bounding-Box Normalization Pipeline: scale uniformly to targetWidth (× Sunny length) and center XZ
     let normScale = scale;
@@ -778,16 +1002,23 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
     }
 
     let animMixer: THREE.AnimationMixer | null = null;
-    if (animations && animations.length > 0) {
+    if (gltf.animations && gltf.animations.length > 0) {
       animMixer = new THREE.AnimationMixer(copy);
-      for (const clip of animations) {
+      for (const clip of gltf.animations) {
         const action = animMixer.clipAction(clip);
         action.setLoop(THREE.LoopRepeat, Infinity);
         action.play();
       }
     }
-    return {model: copy, mixer: animMixer, animatedFlows, extraTex, normScale, offsetX, offsetZ};
-  },[scene,animations,name,scale,targetWidth]);
+    return {
+      model: copy,
+      mixer: animMixer,
+      animatedFlows: gltf.animatedFlows,
+      normScale,
+      offsetX,
+      offsetZ,
+    };
+  },[gltf,name,scale,targetWidth]);
   useFrame((_,delta)=>{
     if(still)return;
     const dt=Math.min(delta,0.1);
@@ -808,19 +1039,15 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
     }
   });
   React.useEffect(()=>{
-    if(name==="foosha_botanical" || name==="foosha_botanical-lite"){
+    if(model && (name==="foosha_botanical" || name==="foosha_botanical-lite")){
       journeyManager.setFooshaReady(true,false);
     }
     return ()=>{
-      if(mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
-      extraTex.forEach(t=>t.dispose());
-      model.traverse(m=>{
-        if(!(m instanceof THREE.Mesh)) return;
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        mats.forEach(mat => mat.dispose());
-      });
+      // Keep shared materials/textures warm in portGltfCache; only stop animation mixer
+      if(model && mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
     };
-  },[model,mixer,extraTex,name]);
+  },[model,mixer,name]);
+  if (!model) return null;
   return (
     <group position={[position[0] + offsetX, position[1], position[2] + offsetZ]} rotation-y={turn} scale={normScale}>
       <primitive object={model} dispose={null}/>
@@ -1005,85 +1232,36 @@ function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spo
   </group>;
 }
 
-// A rapid Burst can cross the detail threshold in one frame. Warm ONLY the
-// next port during idle time, strictly on medium/high tiers (never low/lite!).
-const onward:Record<string,string[]> = {
-  home:["water7_cinematic"], "lost-navigation":["water7_cinematic"], "water-7":["marineford_upgraded"],
-  marineford:["egghead_botanical"], egghead:["logue"], loguetown:["shandora","angel"], skypiea:["coral"]
-};
+// Serial port preload order (first port Water 7 warms behind the loading screen;
+// remaining ports stream strictly ONE AT A TIME during idle time, well before visible).
+const SERIAL_PORT_QUEUE = [
+  "marineford_upgraded",
+  "egghead_botanical",
+  "logue",
+  "shandora",
+  "angel",
+  "coral",
+];
 
-const PAINTED_IDS = new Set(["home","water-7","marineford","egghead","loguetown","skypiea","fishman-island"]);
-
-function Nearby({spot,phase,quality,still}:{
-  spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;
+function Nearby({spot,phase,quality,still,assetTier}:{
+  spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;assetTier:string;
 }) {
   const [lod,setLod]=useState(0);
-  const idleRef = useRef<number | null>(null);
-  const wasMountedRef = useRef(false);
-
-  // Load ONLY the next port during idle time, strictly on medium/high tiers (no preloading in low/lite)
-  React.useEffect(()=>{
-    if(lod<1 || !quality.allowPortPreload)return;
-    const connection=(navigator as Navigator & {connection?:{saveData?:boolean}}).connection;
-    if(connection?.saveData)return;
-    const schedule = () => {
-      if(spot.id==="water-7")useTexture.preload("/models/ports/marine.webp");
-      for(const file of onward[spot.id]??[]){
-        useGLTF.preload("/models/ports/"+file+".glb","/draco/");
-      }
-    };
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if(typeof w.requestIdleCallback === "function"){
-      idleRef.current = w.requestIdleCallback(schedule, { timeout: 2000 });
-      return () => {
-        if(idleRef.current !== null && typeof w.cancelIdleCallback === "function"){
-          w.cancelIdleCallback(idleRef.current);
-          idleRef.current = null;
-        }
-      };
-    }
-    const tid = window.setTimeout(schedule, 600);
-    return () => window.clearTimeout(tid);
-  },[lod,spot,quality.allowPortPreload]);
-
-  // Dispose far non-home port caches when exiting range on low/lite devices to bound RAM/heap
-  React.useEffect(()=>{
-    if(lod > 0){
-      wasMountedRef.current = true;
-      return;
-    }
-    if(wasMountedRef.current && spot.id !== "home" && (quality.tier === "low" || quality.tier === "lite")){
-      wasMountedRef.current = false;
-      const baseMap:Record<string,string> = {
-        "water-7":"water7_cinematic",
-        marineford:"marineford_upgraded",
-        egghead:"egghead_botanical",
-        loguetown:"logue",
-      };
-      const base = baseMap[spot.id];
-      if(base){
-        try{ useGLTF.clear("/models/ports/"+resolvePortGlbName(base, quality.tier)+".glb"); }catch{}
-      }
-    }
-  },[lod,spot.id,quality.tier]);
 
   useFrame(({camera})=>{
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
     const radius=geography[spot.id].radius;
-    const detail=radius*3.8+(quality.tier==="low"||quality.tier==="lite"?350:650);
-    // Keep only the active nearby island mounted so multi-million-tri cities never pile onto one frame
+    const detail=radius*3.8+(assetTier==="low"||assetTier==="lite"?350:650);
+    // Keep only the active nearby island mounted so multi-island scenes stay lean
     const farVis=spot.id==="egghead"?radius*5.4+900:radius*3.4+750;
     const next=!active||d>farVis?0:d<detail?2:1;
     if(next!==lod)setLod(next);
   });
+
+  // Always use the startup-locked `assetTier` for model filenames — NEVER swap GLBs mid-voyage!
   if(spot.id==="home"){
-    // Always keep the hero island mounted once Tier 2 starts (hidden while still in Space)
-    // so foosha_botanical(-lite).glb finishes decoding before MAIN_MENU opens — never an empty reef ring.
-    const errorFallback=<Landmark spot={spot} close={true} still={still} tier={quality.tier} particles={quality.particles}/>;
+    const errorFallback=<Landmark spot={spot} close={true} still={still} tier={assetTier} particles={quality.particles}/>;
     return (
       <group visible={lod>0}>
         <LocalFallback
@@ -1091,20 +1269,102 @@ function Nearby({spot,phase,quality,still}:{
           loadingFallback={null}
           onError={()=>journeyManager.setFooshaReady(true,true)}
         >
-          <Landmark spot={spot} close={lod===2 || lod===0} still={still} painted tier={quality.tier} particles={quality.particles}/>
+          <Landmark spot={spot} close={lod===2 || lod===0} still={still} painted tier={assetTier} particles={quality.particles}/>
         </LocalFallback>
       </group>
     );
   }
   if(!lod)return null;
   if(PAINTED_IDS.has(spot.id)){
-    const errorFallback=<Landmark spot={spot} close={lod===2} still={still} tier={quality.tier} particles={quality.particles}/>;
-    return <LocalFallback fallback={errorFallback} loadingFallback={null}><Landmark spot={spot} close={lod===2} still={still} painted tier={quality.tier} particles={quality.particles}/></LocalFallback>;
+    const errorFallback=<Landmark spot={spot} close={lod===2} still={still} tier={assetTier} particles={quality.particles}/>;
+    return <LocalFallback fallback={errorFallback} loadingFallback={null}><Landmark spot={spot} close={lod===2} still={still} painted tier={assetTier} particles={quality.particles}/></LocalFallback>;
   }
-  return <Landmark spot={spot} close={lod===2} still={still} tier={quality.tier} particles={quality.particles}/>;
+  return <Landmark spot={spot} close={lod===2} still={still} tier={assetTier} particles={quality.particles}/>;
 }
 
-export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot">) {
-  // No mass background port preloading — each port warms only the single next port during idle time.
-  return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} {...props}/>)}</>;
+export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spot"|"assetTier">) {
+  const { gl, scene, camera } = useThree();
+  // Lock asset tier ONCE at startup so runtime auto-tier changes NEVER swap GLBs mid-voyage
+  const lockedAssetTierRef = useRef<string>(graphicsQuality.assetTier);
+  const assetTier = lockedAssetTierRef.current;
+
+  // 1) Behind the loading screen: load & GPU-warm the first port (Water 7) once via shared cache
+  React.useEffect(() => {
+    let cancelled = false;
+    const url = resolvePortUrl("water7_cinematic", assetTier);
+    const run = async () => {
+      await warmGltfOnGpu(url, gl, scene, camera, "prewarm:water7");
+      if (!cancelled) {
+        journeyManager.setWater7Ready(true);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [gl, scene, camera, assetTier]);
+
+  // 2) After hero + Water 7 are ready: stream remaining ports strictly ONE AT A TIME during idle time
+  //    (single shared load + initTexture + compileAsync before visible; skipped on Lite / low / saveData)
+  React.useEffect(() => {
+    if (assetTier === "lite" || assetTier === "low") return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+
+    let cancelled = false;
+    let started = false;
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    const waitIdle = () =>
+      new Promise<void>((resolve) => {
+        if (typeof w.requestIdleCallback === "function") {
+          idleId = w.requestIdleCallback(() => resolve(), { timeout: 2500 });
+        } else {
+          timerId = window.setTimeout(resolve, 1200);
+        }
+      });
+
+    const startQueue = async () => {
+      if (started || cancelled) return;
+      started = true;
+      for (const baseName of SERIAL_PORT_QUEUE) {
+        if (cancelled) return;
+        await new Promise<void>((r) => {
+          timerId = window.setTimeout(r, 2200);
+        });
+        if (cancelled) return;
+        await waitIdle();
+        if (cancelled) return;
+        const url = resolvePortUrl(baseName, assetTier);
+        await warmGltfOnGpu(url, gl, scene, camera, `prewarm:${baseName}`);
+      }
+    };
+
+    const unsub = journeyManager.subscribeReadiness((s) => {
+      if (s.heroAssetsReady) {
+        void startQueue();
+        unsub();
+      }
+    });
+    if (journeyManager.heroAssetsReady) {
+      void startQueue();
+      unsub();
+    }
+
+    return () => {
+      cancelled = true;
+      unsub();
+      if (idleId !== null && typeof w.cancelIdleCallback === "function") {
+        w.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [gl, camera, assetTier]);
+
+  return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} assetTier={assetTier} {...props}/>)}</>;
 }
