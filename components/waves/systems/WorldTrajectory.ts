@@ -231,7 +231,8 @@ export function getCameraWorldTransform(
 
   // Blend angles, not opposite offsets: the camera must never pass through the ship.
   const yaw = shipTangent ? Math.atan2(-shipTangent.x, -shipTangent.z) : 0;
-  const port = ports.find(p=>Math.abs(normT-p.mid)<.04);
+  // Skypiea is above the storm. Keep the Blue Sea camera on the ship.
+  const port = ports.find(p=>p.id!=="skypiea" && Math.abs(normT-p.mid)<.04);
   const approach = port ? 1 - THREE.MathUtils.smoothstep(Math.abs(normT-port.mid),0,.04) : 0;
   const orbit = yaw * (1 - wHero);
   const size=port?geography[port.id]:null;
@@ -261,7 +262,7 @@ export function getCameraWorldTransform(
 
   if(port && size){
     const side=approach*port.side;
-    const isEpic = port.id==="water-7" || port.id==="marineford" || port.id==="egghead" || port.id==="skypiea";
+    const isEpic = port.id==="water-7" || port.id==="marineford" || port.id==="egghead";
     const lateral=side*(port.id==="egghead"?220:port.id==="marineford"?160:isEpic?140:28);
     _camPos.x-=Math.cos(orbit)*lateral;
     _camPos.z+=Math.sin(orbit)*lateral;
@@ -269,13 +270,11 @@ export function getCameraWorldTransform(
     // Keeps Thousand Sunny clearly inside the lower-third foreground while framing the full landmark.
     const camElev = port.id==="water-7" ? size.height*0.18
       : port.id==="marineford" ? size.height*0.22
-      : port.id==="skypiea" ? size.height*0.42
       : port.id==="egghead" ? size.height*0.18
       : large ? size.height*0.28 : 11;
     _camPos.y+=approach*camElev;
     const lookElev = port.id==="water-7" ? size.height*.32
       : port.id==="marineford" ? size.height*.36
-      : port.id==="skypiea" ? size.height*.50
       : port.id==="egghead" ? size.height*.38
       : size.height*.36;
     _lookAt.y+=approach*lookElev;
@@ -284,7 +283,6 @@ export function getCameraWorldTransform(
     if(port.id==="water-7")pan=side*size.radius*.96;
     if(port.id==="marineford")pan=side*size.radius*.82;
     if(port.id==="egghead")pan=side*size.radius*.56;
-    if(port.id==="skypiea")pan=side*size.radius*1.05;
     _lookAt.x += Math.cos(orbit)*pan;
     _lookAt.z -= Math.sin(orbit)*pan;
   }

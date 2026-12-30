@@ -55,7 +55,7 @@ type MistListener = (intensity: number) => void;
 type EncounterListener = (encounter: EncounterSession | null) => void;
 type SaveListener = (save: VoyageSave) => void;
 type OrientationPauseListener = (paused: boolean) => void;
-export type SkypieaAscentState = "idle" | "swapping" | "ascending" | "archive";
+export type SkypieaAscentState = "idle" | "swapping" | "ascending" | "arrival" | "island" | "descending";
 type SkypieaAscentListener = (state: SkypieaAscentState) => void;
 
 const INTRO_SEEN_SESSION_KEY = "op_intro_seen_session_v1";
@@ -158,14 +158,19 @@ class JourneyController {
     this.setSkypieaAscent("swapping");
   }
 
-  public finishSkypieaArchive() {
-    if (this.skypieaAscent === "archive") return;
+  public reachSkyIsland() {
+    if (this.skypieaAscent !== "arrival") return;
     this.skypieaAscentProgress = 1;
-    this.skypieaSwapFlash = 0;
-    this.setSkypieaAscent("archive");
+    this.setSkypieaAscent("island");
   }
 
-  public exitSkypieaArchive() {
+  public descendFromSky() {
+    if (this.skypieaAscent !== "island") return;
+    this.skypieaAscentProgress = 0;
+    this.setSkypieaAscent("descending");
+  }
+
+  public resumeBlueSea() {
     this.skypieaAscentProgress = 0;
     this.skypieaSwapFlash = 0;
     this.skypieaMerryY = 0;

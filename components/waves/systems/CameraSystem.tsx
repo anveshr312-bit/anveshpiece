@@ -284,6 +284,20 @@ export function CameraSystem({
 
       // Cinematic Skypiea sequence: hero orbit during magic swap -> dramatic upward Knock Up Stream tracking
       const skyState = journeyManager.skypieaAscent;
+      if (skyState === "descending" && !reducedMotion) {
+        const anchor=journeyManager.skypieaAnchor;
+        const u=journeyManager.skypieaAscentProgress;
+        const lock=1-THREE.MathUtils.smoothstep(u,.82,.985);
+        const angle=anchor.heading+2.66-u*2.02;
+        const distance=86+17*Math.sin(u*Math.PI);
+        const height=journeyManager.skypieaMerryY;
+        _pos.x+=lock*(anchor.x+Math.sin(angle)*distance-_pos.x);
+        _pos.z+=lock*(anchor.z+Math.cos(angle)*distance-_pos.z);
+        _pos.y+=lock*(height+16+41*(1-THREE.MathUtils.smoothstep(u,.05,.45))-_pos.y);
+        _lookAt.x+=lock*(anchor.x-_lookAt.x);
+        _lookAt.y+=lock*(height+10+4*Math.sin(u*Math.PI)-_lookAt.y);
+        _lookAt.z+=lock*(anchor.z-_lookAt.z);
+      }
       if (skyState === "swapping" || skyState === "ascending") {
         const anchor = journeyManager.skypieaAnchor;
         const u = journeyManager.skypieaAscentProgress;
@@ -331,7 +345,7 @@ export function CameraSystem({
             )
           : BASE_FOV;
       const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
-      const skyFov = skyState === "ascending" ? 14 * journeyManager.skypieaAscentProgress + 4 : skyState === "swapping" ? 5 : 0;
+      const skyFov = skyState === "descending" && !reducedMotion ? 9*(1-THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress,.8,1)) : skyState === "ascending" ? 14 * journeyManager.skypieaAscentProgress + 4 : skyState === "swapping" ? 5 : 0;
       const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov + skyFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
       const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);

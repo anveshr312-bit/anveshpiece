@@ -127,7 +127,7 @@ export function SunnySystem({
     const skypieaMode = journeyManager.skypieaAscent;
     const swappedToMerry =
       skypieaMode === "ascending" ||
-      skypieaMode === "archive" ||
+      skypieaMode === "arrival" || skypieaMode === "island" || (skypieaMode === "descending" && journeyManager.skypieaAscentProgress < .9) ||
       (skypieaMode === "swapping" && journeyManager.skypieaAscentProgress >= 0.50);
 
     shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue && !swappedToMerry;

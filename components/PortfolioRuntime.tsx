@@ -26,6 +26,7 @@ import { audioManager } from "@/lib/audio/AudioManager";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
 import { mobileViewportController } from "@/lib/viewport/orientationController";
 import { graphicsQuality } from "@/components/waves/systems/GraphicsQuality";
+import { SkyArrival } from "./SkyArrival";
 import { PerfOverlay } from "@/components/debug/PerfOverlay";
 const Portfolio2DFallback = dynamic(
   () => import("@/components/fallback/Portfolio2DFallback").then((m) => m.Portfolio2DFallback),
@@ -54,10 +55,6 @@ const DestinationChart = dynamic(
     import("@/components/navigation/DestinationChart").then(
       (m) => m.DestinationChart
     ),
-  { ssr: false }
-);
-const SkypieaArchiveHost = dynamic(
-  () => import("@/components/SkyArchive").then((m) => m.SkypieaArchiveHost),
   { ssr: false }
 );
 
@@ -401,7 +398,7 @@ export function PortfolioRuntime() {
 
   // Exploration input listeners — strictly active only in EXPLORING and unblocked orientation
   useEffect(() => {
-    if (!isExploring || isPortraitBlocked) return;
+    if (!isExploring || isPortraitBlocked || isSkypieaBusy) return;
 
     let momentumRaf: number | null = null;
     const cancelMomentum = () => {
@@ -561,6 +558,7 @@ export function PortfolioRuntime() {
     };
   }, [
     isExploring,
+    isSkypieaBusy,
     isPortraitBlocked,
     isChartOpen,
     applyScrollDelta,
@@ -606,16 +604,13 @@ export function PortfolioRuntime() {
           progressRef={progressRef}
           sailingProgressRef={sailingProgressRef}
           isFreeRoam={false}
-          pausedByPanel={isChartOpen || isEncounterOpen || isPrologueActive || skypieaAscent === "archive"}
+          pausedByPanel={isChartOpen || isEncounterOpen || isPrologueActive}
           onPhaseChange={handlePhaseChange}
           onMistExitComplete={handleMistExitComplete}
         />
       ) : null}
 
-      {/* Classic Skypiea Sky Realm (mounted strictly after Knock Up Stream reaches the sky) */}
-      {skypieaAscent === "archive" && !isPortraitBlocked && (
-        <SkypieaArchiveHost onClose={() => journeyManager.exitSkypieaArchive()} />
-      )}
+      {isSkypieaBusy && <SkyArrival phase={skypieaAscent} blocked={isPortraitBlocked} />}
 
       {/* Main Menu (hidden/dissolved during Departure, Mist, Prologue, Exploring, Encounters) */}
       {(readiness.earthReady || isMainMenu || hasWebglFailure) && <MainMenu

@@ -9,7 +9,6 @@ Current `-lite.glb` files (`foosha_botanical-lite.glb` 1.66 MB / 136k tris, `egg
 
 ## 2. `public/` Total Size Reduction (Currently `~311 MB`, Legacy Assets)
 Active `/` Lite hero downloads only `~2.03 MB` before the menu (`< 15 MB` target). The large remaining size lives in legacy/unmounted assets outside `/`:
-- `public/images/skypiea.gif` (`122.81 MB`) -> convert to short looping WebM/MP4 (H.264/VP9) or remove if unused.
 - `public/mohitvirli.github.io-master/public/models/*-old.glb` (`22.37 MB` combined) -> delete unused reference template files.
 - `public/images/flying zoro.gif` (`6.63 MB`), `public/images/sanjicooking-ezgif.com-effects.gif` (`4.42 MB`), `public/images/zone9/cookingsanji.gif` (`4.42 MB`), `public/images/logo.gif` (`4.03 MB`) -> convert to WebP/WebM.
 - `public/images/title_reflection - Copy.png` (`3.18 MB`), `public/images/title_reflection.png` (`3.65 MB`), `public/images/one-piece-world-map.webp` (`6.92 MB`) -> remove duplicates / unused originals superseded by `public/images/optimized/`.

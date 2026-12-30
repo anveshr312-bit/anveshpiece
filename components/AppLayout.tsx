@@ -29,7 +29,6 @@ const VegapunkTrigger = dynamic(() => import("../src/modules/vegapunk/components
 // Skypiea System
 const SkyTraversal = dynamic(() => import("./SkyTraversal"), { ssr: false });
 const KnockUpStream = dynamic(() => import("./KnockUpStream"), { ssr: false });
-const SkyArchive = dynamic(() => import("./SkyArchive"), { ssr: false });
 const GoingMerry = dynamic(() => import("./GoingMerry"), { ssr: false });
 const DawnIsland = dynamic(() => import("./DawnIsland"), { ssr: false });
 
@@ -43,10 +42,9 @@ import { motion, useMotionValue, useTransform, animate, AnimatePresence } from "
  * "blue-sea"    → Normal homepage, fully interactive
  * "launching"   → Going Merry clicked, Blue Sea sliding off, KnockUpStream VFX
  * "traversal"   → SkyTraversal R3F scene (clouds, camera, scroll)
- * "skypiea"     → SkyArchive (island map)
  * "descending"  → Gravity drop animation back to Blue Sea
  */
-type TraversalState = "blue-sea" | "launching" | "traversal" | "flashing" | "skypiea" | "descending";
+type TraversalState = "blue-sea" | "launching" | "traversal" | "flashing" | "descending";
 
 export default function AppLayout() {
   const [loaderDone, setLoaderDone] = useState(false);
@@ -115,16 +113,6 @@ export default function AppLayout() {
     }, 1000);
   }, [ascensionProgress]);
 
-  // ═══ TRAVERSAL SCROLL REACHED END → White flash → Skypiea ═══
-  const handleTraversalEnd = useCallback(() => {
-    setTraversalState("flashing");
-    // After 1.2s flash, reveal Skypiea
-    setTimeout(() => {
-      setTraversalState("skypiea");
-    }, 1200);
-  }, []);
-
-  // ═══ TRIGGER DESCENT (Going Merry in Skypiea) ═══
   const triggerDescent = useCallback(() => {
     setTraversalState("descending");
 
@@ -149,9 +137,14 @@ export default function AppLayout() {
     });
   }, [ascensionProgress]);
 
-  // ═══ AUDIO SYSTEM ═══
+  const handleTraversalEnd = useCallback(() => {
+    setTraversalState("flashing");
+    setTimeout(triggerDescent, 1200);
+  }, [triggerDescent]);
+
+  // AUDIO SYSTEM ═══
   useEffect(() => {
-    if (traversalState !== "traversal" && traversalState !== "skypiea") return;
+    if (traversalState !== "traversal") return;
     
     const travelAudio = new Audio('/sounds/travel.mp3');
     travelAudio.loop = true;
@@ -164,7 +157,7 @@ export default function AppLayout() {
     };
   }, [traversalState]);
 
-  const isInSky = traversalState === "launching" || traversalState === "traversal" || traversalState === "flashing" || traversalState === "skypiea" || traversalState === "descending";
+  const isInSky = traversalState === "launching" || traversalState === "traversal" || traversalState === "flashing" || traversalState === "descending";
 
   return (
     <ShipStateProvider>
@@ -210,7 +203,7 @@ export default function AppLayout() {
       )}
 
       {/* ═══ GLOBAL ATMOSPHERE (Sun & Birds) ═══ */}
-      {traversalState !== "traversal" && traversalState !== "skypiea" && (
+      {traversalState !== "traversal" && (
         <div className="fixed inset-0 pointer-events-none z-[16] overflow-hidden">
 
           {/* Distant Birds */}
@@ -263,21 +256,6 @@ export default function AppLayout() {
         )}
       </AnimatePresence>
 
-      {/* ═══ SKYPIEA ARCHIVE (island map — bg + gif appear simultaneously) ═══ */}
-      <AnimatePresence>
-        {traversalState === "skypiea" && (
-          <motion.div
-            key="skypiea"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 1.0 }}
-            className="fixed inset-0 z-[200]"
-          >
-            <SkyArchive onClose={triggerDescent} progress={ascensionProgress} />
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* ═══ BLUE SEA WORLD (normal homepage) ═══ */}
       <motion.div
@@ -294,7 +272,7 @@ export default function AppLayout() {
             overlay={
               <>
                 {prologueDone && <Navbar totalZones={TOTAL_ZONES} />}
-                {traversalState !== "traversal" && traversalState !== "skypiea" && (
+                {traversalState !== "traversal" && (
                   null
                 )}
                 <DawnIsland />

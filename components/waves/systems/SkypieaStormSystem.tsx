@@ -5,7 +5,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { daylight } from "./EnvironmentController";
-import { journeyManager } from "./JourneyManager";
+import { WhiteSea, preloadSkyIsland } from "./WhiteSea";
+import { journeyManager, useSkypieaAscent } from "./JourneyManager";
 import { sampleSea } from "./Swell";
 
 export const GOING_MERRY_GLB_PATH = "/models/going_merry.glb";
@@ -170,7 +171,7 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
     const mat = matRef.current;
     if (!mesh || !mat) return;
     const storm = daylight.storm.value;
-    const active = storm > 0.04 && journeyManager.skypieaAscent !== "archive";
+    const active = storm > 0.04 && journeyManager.skypieaAscent !== "island";
     mesh.visible = active;
     if (!active) return;
 
@@ -217,9 +218,42 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-function GoingMerryActor() {
+// Eight gathered panels open above the mast. The lines remain attached
+// to the gunwales as the canopy fills and the ship rocks underneath it.
+function ReturnCanopy(){
+  const lines=useMemo(()=>Array.from({length:8},(_,i)=>{
+    const angle=i*Math.PI/4;
+    const point=(r:number,y:number)=>new THREE.Vector3(Math.cos(angle)*r,y,Math.sin(angle)*r+.2);
+    return new THREE.CatmullRomCurve3([point(2.18,4.12),point(2.12,3.55),point(1.45,2.55),point(.69,.65)]);
+  }),[]);
+  return (
+    <group>
+      {lines.map((curve,i)=>(
+        <group key={i}>
+          <mesh position={[0,4.1,.2]} scale={[1,.84,1]}>
+            <sphereGeometry args={[2.2,12,16,i*Math.PI/4,Math.PI/4,0,Math.PI/2]} />
+            <meshStandardMaterial color={i%2?"#fb6944":"#ffb260"} emissive="#cc451a" emissiveIntensity={.38} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh>
+            <tubeGeometry args={[curve,22,.035,6,false]} />
+            <meshStandardMaterial color="#ff9951" emissive="#c05a22" emissiveIntensity={.4} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0,4.11,.2]} rotation={[Math.PI/2,0,0]}>
+        <torusGeometry args={[2.18,.065,8,56]} />
+        <meshStandardMaterial color="#fff2cc" />
+      </mesh>
+    </group>
+  );
+}
+
+function GoingMerryActor({ reduced }: { reduced: boolean }) {
+  const phase = useSkypieaAscent();
+  useEffect(() => { preloadSkyIsland(); }, []);
   const { scene } = useGLTF(GOING_MERRY_GLB_PATH, "/draco/");
   const groupRef = useRef<THREE.Group>(null);
+  const canopyRef = useRef<THREE.Group>(null);
   const magicRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const haloRef = useRef<THREE.Mesh>(null);
@@ -295,7 +329,7 @@ function GoingMerryActor() {
     const state = journeyManager.skypieaAscent;
 
     if (state !== prevStateRef.current) {
-      if (state === "swapping") elapsedRef.current = 0;
+      if (state === "swapping" || state === "descending") elapsedRef.current = 0;
       prevStateRef.current = state;
     }
 
@@ -306,7 +340,7 @@ function GoingMerryActor() {
     const sprayPts = sprayRefPoints.current;
     if (!g || !magic || !geyser || !boil || !sprayPts) return;
 
-    if (state === "idle" || state === "archive") {
+    if (state === "idle" || state === "arrival" || state === "island") {
       g.visible = false;
       magic.visible = false;
       geyser.visible = false;
@@ -323,6 +357,59 @@ function GoingMerryActor() {
     const t = elapsedRef.current;
     const anchor = journeyManager.skypieaAnchor;
     const sea = sampleSea(anchor.x, anchor.z, clock.elapsedTime);
+
+    if (state === "descending") {
+      const u = Math.min(1,t/6);
+      journeyManager.skypieaAscentProgress=u;
+      const canopy=canopyRef.current;
+      const done=reduced || u>=1;
+      const fall=Math.min(1,u/.31);
+      const glide=THREE.MathUtils.clamp((u-.31)/.44,0,1);
+      // Free fall, canopy braking, short drop after release, then a damped rebound.
+      const height=150-88*fall*fall-62*(glide+.38*glide*(1-glide)*(1-glide));
+      const impact=Math.max(0,t-4.5);
+      const bounce=-2.6*Math.sin(impact*10)*Math.exp(-3.7*impact);
+      const open=THREE.MathUtils.smoothstep(u,.22,.34)*(1-THREE.MathUtils.smoothstep(u,.61,.72));
+      g.visible=!done && u<.9;
+      g.position.set(anchor.x,-1+sea.height+MERRY_Y_OFFSET+height+bounce,anchor.z);
+      g.scale.setScalar(MERRY_SCALE);
+      g.rotation.set(-.53*Math.sin(fall*Math.PI)+.13*Math.sin(t*5)*open,anchor.heading,
+        .14*Math.sin(t*3)*(1-glide)+bounce*.055);
+      journeyManager.skypieaMerryY=g.position.y;
+      if(canopy){
+        canopy.visible=open>.01;
+        canopy.scale.set(open,.64+.36*open,open);
+      }
+      geyser.visible=false;
+      magic.visible=false;
+      const splash=u>.75 && u<.96 && !done;
+      boil.visible=splash;
+      sprayPts.visible=splash;
+      if(splash){
+        const fade=Math.max(0,1-impact/1.24);
+        boil.position.set(anchor.x,sea.height+.65,anchor.z);
+        boil.scale.setScalar(12+impact*34);
+        (boil.material as THREE.MeshBasicMaterial).opacity=.88*fade;
+        const mat=sprayPts.material as THREE.PointsMaterial;
+        mat.blending=THREE.NormalBlending;
+        mat.opacity=.8*fade;
+        mat.size=3.5+impact*4;
+        const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
+        spraySeeds.forEach((seed,i)=>{
+          const radius=5+impact*(8+seed.radius*.53);
+          const y=impact*(19+seed.phase*19)-36*impact*impact;
+          attr.setXYZ(i,anchor.x+Math.cos(seed.angle)*radius,sea.height+y,anchor.z+Math.sin(seed.angle)*radius);
+        });
+        attr.needsUpdate=true;
+      }
+      if(done)journeyManager.resumeBlueSea();
+      return;
+    }
+    if(canopyRef.current)canopyRef.current.visible=false;
+    const sprayMaterial=sprayPts.material as THREE.PointsMaterial;
+    sprayMaterial.blending=THREE.AdditiveBlending;
+    sprayMaterial.size=30;
+    sprayMaterial.opacity=.28;
 
     // Stage 1: 0.0s -> 1.8s — Magic Sunny -> Going Merry transformation
     const SWAP_DUR = 1.8;
@@ -379,7 +466,8 @@ function GoingMerryActor() {
       geyser.visible = false;
       boil.visible = false;
       sprayPts.visible = false;
-      journeyManager.finishSkypieaArchive();
+      journeyManager.skypieaAscentProgress = 0;
+      journeyManager.setSkypieaAscent("arrival");
       return;
     }
     if (journeyManager.skypieaAscent !== "ascending") {
@@ -440,8 +528,10 @@ function GoingMerryActor() {
 
   return (
     <>
+      {(phase === "arrival" || phase === "island") && <WhiteSea source={scene} reduced={reduced} />}
       <group ref={groupRef} visible={false}>
         <primitive object={merryClone} dispose={null} />
+        <group ref={canopyRef} visible={false}><ReturnCanopy /></group>
       </group>
 
       {/* Soft Luminous Magic Transformation Aura (Thousand Sunny -> Going Merry) */}
@@ -525,7 +615,7 @@ export function SkypieaStormSystem({ reducedMotion = false }: { reducedMotion?: 
       <StormRain reducedMotion={reducedMotion} />
       {merryNeeded && (
         <React.Suspense fallback={null}>
-          <GoingMerryActor />
+          <GoingMerryActor reduced={reducedMotion} />
         </React.Suspense>
       )}
     </>
