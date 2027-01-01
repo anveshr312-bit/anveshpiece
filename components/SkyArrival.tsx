@@ -25,7 +25,7 @@ export function SkyArrival({ phase, blocked }: { phase: SkypieaAscentState; bloc
       if(phase!==journeyManager.skypieaAscent)return;
       const cloudTime=returnTime(t);
       const fade = phase === "ascending" ? (t-.82)/.145 :
-        phase === "descending" ? 1-Math.abs(cloudTime)/.52 : 1-t*15;
+        phase === "descending" ? 1-Math.abs(cloudTime)/.52 : 1-t*36;
       const p=Math.min(1,Math.max(0,fade));
       if(mist.current){
         mist.current.style.opacity=String(p*p*(3-2*p));

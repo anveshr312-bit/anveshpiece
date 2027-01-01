@@ -1,6 +1,7 @@
 "use client";
 
 import { returnTime, TOUCHDOWN } from "./SkyReturn";
+import { streamPhase } from "./Ascent";
 import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -572,7 +573,7 @@ export function OceanSystem({
       }
     }
     const anchor=journeyManager.skypieaAnchor;
-    mat.uniforms.uStream?.value.set(anchor.x,anchor.z,journeyManager.skypieaAscent==="ascending"?journeyManager.skypieaAscentProgress:-1);
+    mat.uniforms.uStream?.value.set(anchor.x,anchor.z,journeyManager.skypieaAscent==="ascending"?streamPhase(journeyManager.skypieaAscentProgress):-1);
     if (mat.uniforms.uShipPos?.value) {
       mat.uniforms.uShipPos.value.set(
         journeyManager.shipPosition.x,

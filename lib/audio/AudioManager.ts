@@ -11,7 +11,7 @@ import {
 import type { EncounterSoundId } from "@/lib/journey/encounters";
 
 export type SfxId =
-  | "stream-rise" | "stream-spray"
+  | "timber" | "stream-rise" | "stream-spray"
   | "sky-fall" | "sky-fill" | "sky-catch" | "sky-splash"
   | "menu-move"
   | "menu-confirm"
@@ -64,7 +64,7 @@ class GameAudioManager {
   private musicFadeFactor = 0;
   private fadeFrame = 0;
   private skyMusic: HTMLAudioElement | null = null;
-  private voyageLayer: "sea"|"storm"|"launch"|"arrival"|"island"|"return" = "sea";
+  private voyageLayer: "sea"|"storm"|"hush"|"launch"|"arrival"|"island"|"return" = "sea";
   public setVoyageLayer(layer: GameAudioManager["voyageLayer"]){
     if(layer===this.voyageLayer)return;
     this.voyageLayer=layer;
@@ -454,13 +454,14 @@ class GameAudioManager {
     if(this.currentMode==="exploring" || this.currentMode==="encounter"){
       switch(this.voyageLayer){
         case "storm": targetAmbience=.97; targetOceanFreq=840; targetBreezeFreq=1900; break;
+        case "hush": targetAmbience=0; break;
         case "launch": targetAmbience=1.24; targetOceanFreq=1750; targetBreezeFreq=3400; break;
         case "arrival": targetAmbience=.39; targetOceanFreq=125; targetBreezeFreq=1280; break;
         case "island": targetAmbience=.24; targetOceanFreq=95; targetBreezeFreq=1750; break;
         case "return": targetAmbience=.64; targetOceanFreq=270; targetBreezeFreq=2200; break;
       }
     }
-    this.ambienceLevelGain.gain.setTargetAtTime(targetAmbience, now, 0.35);
+    this.ambienceLevelGain.gain.setTargetAtTime(targetAmbience, now, this.voyageLayer==="hush"?.055:.35);
     this.oceanFilter.frequency.setTargetAtTime(targetOceanFreq, now, 0.4);
     this.breezeFilter.frequency.setTargetAtTime(targetBreezeFreq, now, 0.4);
 
@@ -635,6 +636,9 @@ class GameAudioManager {
 
     const t = ctx.currentTime;
     switch (id) {
+      case "timber":
+        for(let i=0;i<6;i++) this.synthWoodTick(ctx,t+i*.06,154-i*13,.11,.19);
+        break;
       case "stream-rise":
         this.synthFilteredBurst(ctx,t,95,360,1.64,.79);
         this.synthFilteredBurst(ctx,t+.12,530,2600,2.4,.38);

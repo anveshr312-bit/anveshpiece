@@ -3,6 +3,7 @@
 import { MutableRefObject, useRef, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { ASCENT_SECONDS, FIRE, liftAt } from "./Ascent";
 import { returnTime, TOUCHDOWN, HANDOFF, CLEAR } from "./SkyReturn";
 import { useInputSystem } from "./InputSystem";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
@@ -327,16 +328,22 @@ export function CameraSystem({
           _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-4.8*cut,anchor.z+Math.cos(anchor.heading)*push*2);
         } else {
           const ease=THREE.MathUtils.smoothstep;
-          const pull=ease(u,.015,.29),rise=ease(u,.3,.5),side=ease(u,.49,.86);
-          const ang=anchor.heading+Math.PI+.15+2.57-pull*1.37+side*.62;
-          const dist=18+pull*29+rise*10-side*23;
-          const my=journeyManager.skypieaMerryY;
-          const shake=reducedMotion?0:Math.sin(state.clock.elapsedTime*29)*.42*ease(u,.15,.31)*(1-ease(u,.34,.55));
-          const y=THREE.MathUtils.lerp(.9,my+25,pull)-rise*39+side*16;
-          _pos.set(anchor.x+Math.sin(ang)*dist+shake,y,anchor.z+Math.cos(ang)*dist-shake);
-          _lookAt.set(anchor.x+2*(1-pull)*Math.sin(anchor.heading),
-            THREE.MathUtils.lerp(.2,my+1.6,pull)-rise*5+side*6+shake,
-            anchor.z+2*(1-pull)*Math.cos(anchor.heading));
+          const sec=u*ASCENT_SECONDS;
+          const chase=ease(sec,.68,1.5), side=ease(sec,3.1,5.5);
+          const coast=ease(sec,5.5,6.8);
+          const angle=anchor.heading+Math.PI+.15+2.57-(reducedMotion?0:1.39*chase-.83*side);
+          const dist=18-2*ease(sec,0,.58)+13*chase-7*side+portraitWeight*9;
+          // Critically damped step response. Track the previous position while
+          // looking ahead of the camera, then catch the bow on the side pass.
+          const age=Math.max(0,sec-FIRE);
+          const lag=reducedMotion?0:.38*(1-side*.76)*(1-coast);
+          const response=1-(1+age*19)*Math.exp(-age*19);
+          const shake=reducedMotion?0:Math.sin(age*83)*1.08*Math.exp(-age*5);
+          const y=.9-1.15*ease(sec,0,.6)+liftAt(sec-lag)-4*chase+5*side;
+          const aim=-1.25*ease(sec,0,.58)+liftAt(sec-lag*.09)*response+2*side+3*chase*(1-side);
+          _pos.set(anchor.x+Math.sin(angle)*dist+shake,y+shake,anchor.z+Math.cos(angle)*dist-shake);
+          _lookAt.set(anchor.x+2*(1-chase)*Math.sin(anchor.heading),aim+shake*.3,
+            anchor.z+2*(1-chase)*Math.cos(anchor.heading));
         }
       }
 
@@ -367,7 +374,9 @@ export function CameraSystem({
       const skyFov = skyState === "descending" && !reducedMotion ? 9*(1-THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress,.8,1)) : skyState === "ascending" ? 14 * journeyManager.skypieaAscentProgress + 4 : skyState === "swapping" ? 5 : 0;
       const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov + skyFov, BASE_FOV, MAX_DYNAMIC_FOV);
 
-      const nextFov = THREE.MathUtils.damp(cam.fov, targetFOV, 4.5, dt);
+      const sec=journeyManager.skypieaAscentProgress*ASCENT_SECONDS;
+      const chaseFov=40+28*THREE.MathUtils.smoothstep(sec,.65,3.15)-22*THREE.MathUtils.smoothstep(sec,3.2,6);
+      const nextFov = THREE.MathUtils.damp(cam.fov, skyState==="ascending" && !reducedMotion ? chaseFov : targetFOV, 4.5, dt);
       if (Math.abs(nextFov - cam.fov) > 0.001) {
         cam.fov = nextFov;
         cam.updateProjectionMatrix();

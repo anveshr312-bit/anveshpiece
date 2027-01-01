@@ -9,6 +9,7 @@ import { WhiteSea, preloadSkyIsland, prepareSkyClouds } from "./WhiteSea";
 import { journeyManager, useSkypieaAscent } from "./JourneyManager";
 import { BalloonOctopus, preloadOctopus } from "./BalloonOctopus";
 import { audioManager } from "@/lib/audio/AudioManager";
+import { ASCENT_SECONDS, FIRE, liftAt, streamPhase, buck } from "./Ascent";
 import { DROP_SECONDS, returnTime, TOUCHDOWN, HANDOFF } from "./SkyReturn";
 import { sampleSea } from "./Swell";
 
@@ -61,6 +62,26 @@ const BREAKER=`
     return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.),b.x),b.y);
   }
   void main(){
+    if(sec>=5.){
+      float t=sec-5.;
+      vec2 q=vec2(v.x*8.,v.y*3.+t*6.);
+      float fluff=noise(q)*.58+noise(q*2.9)*.29+noise(q*6.3)*.13;
+      float wall=smoothstep(.15,.52,abs(v.x-.5));
+      float layer=smoothstep(.43,.8,fluff)*wall*smoothstep(0.,.75,t);
+      gl_FragColor=vec4(mix(vec3(.44,.56,.67),vec3(.94,.88,.79),fluff),layer*.62);
+      return;
+    }
+    if(sec>=3.){
+      float age=sec-3.;
+      vec2 uv=v*vec2(19.,11.);
+      uv.y+=age*age*(2.+hash(floor(uv.xx))*6.);
+      vec2 d=fract(uv)-.5;
+      float seed=hash(floor(uv));
+      float r=length(d*vec2(1.,.83));
+      float bead=step(.73,seed)*(1.-smoothstep(.08,.16,r))*(1.-smoothstep(.15,1.,age));
+      gl_FragColor=vec4(mix(vec3(.08,.19,.27),vec3(.9,.98,1.),smoothstep(.03,.09,d.y)),bead*.68);
+      return;
+    }
     if(sec<.42)discard;
     float lift=smoothstep(.46,1.09,sec)*(1.-smoothstep(1.58,2.18,sec));
     if(reduced){gl_FragColor=vec4(.04,.11,.17,smoothstep(.85,1.23,sec)*(1.-smoothstep(1.53,1.94,sec)));return;}
@@ -487,7 +508,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     sprayMaterial.opacity=.64;
 
     const SWAP_DUR=2.76;
-    const ASCENT_DUR=reduced?1.9:7.6;
+    const ASCENT_DUR=reduced?1.9:ASCENT_SECONDS;
     if(t<SWAP_DUR){
       // Sunny publishes its pose at priority -1 with the preceding progress.
       // Read the same value here so exactly one hull is visible on every frame.
@@ -506,10 +527,13 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       geyser.visible=boil.visible=sprayPts.visible=false;
       return;
     }
-    curtain.visible=false;
+    curtain.visible=!reduced && t-SWAP_DUR>=FIRE;
+    breaker.value=t-SWAP_DUR>2 ? 5+t-SWAP_DUR-2 : 3+Math.min(1.2,Math.max(0,t-SWAP_DUR-FIRE));
     reveal.value.set(1,0);
     // Stage 2: Knock Up Stream erupts & shoots Going Merry straight up through the storm!
-    const au = Math.min(1, (t - SWAP_DUR) / ASCENT_DUR);
+    const progress = Math.min(1, (t - SWAP_DUR) / ASCENT_DUR);
+    const sec = progress*ASCENT_SECONDS;
+    const au = streamPhase(progress);
     if (au >= 1) {
       geyser.visible = false;
       boil.visible = false;
@@ -520,34 +544,33 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     }
     if (journeyManager.skypieaAscent !== "ascending") {
       journeyManager.setSkypieaAscent("ascending");
-      audioManager.playSfx("stream-rise");
+      audioManager.playSfx("timber");
     }
-    journeyManager.skypieaAscentProgress = au;
-    curtain.visible=false;
-
-    // First second stills the water. The shaft then breaks the vortex.
+    journeyManager.skypieaAscentProgress = progress;
     const smooth=THREE.MathUtils.smoothstep;
-    const calm=smooth(au,0,.1)*(1-smooth(au,.29,.4));
-    const climb=Math.max(0,(au-.31)/.69);
-    const height=270*climb*climb*(2.35-1.35*climb);
-    const shipY=-3.12+sea.height*(1-calm)-1.65*calm+height;
-    if(t-dt<SWAP_DUR+.31*ASCENT_DUR && t>=SWAP_DUR+.31*ASCENT_DUR)audioManager.playSfx("stream-spray");
-    const pitchUp=-smooth(au,.31,.45)*.97+.39*smooth(au,.73,.97);
-    const roll=Math.sin(au*19)*.075*smooth(au,.17,.33);
+    const calm=smooth(sec,0,.58);
+    const kick=smooth(sec,FIRE,.82);
+    const slam=reduced?0:buck(sec);
+    const shipY=-3.12+sea.height*(1-calm)-1.65*calm+liftAt(sec);
+    if(t-dt<SWAP_DUR+FIRE && sec>=FIRE)audioManager.playSfx("stream-rise");
+    if(t-dt<SWAP_DUR+3.24 && sec>=3.24)audioManager.playSfx("stream-spray");
+    const pitchUp=-kick*.96+.84*smooth(sec,5.72,6.88)+.23*slam;
+    const roll=Math.sin(au*19)*.075*kick+.13*slam;
+    gust.value=kick*(.7+.38*Math.sin(sec*21)+slam)+2.1*Math.exp(-(((sec-.84)/.09)**2));
     g.visible = true;
-    const edgeAngle=anchor.heading+Math.PI+.15+2.57-1.37+.62*smooth(au,.49,.86);
-    const edge=5.65*smooth(au,.31,.52);
-    g.position.set(anchor.x+Math.sin(edgeAngle)*edge,shipY+1.24*smooth(au,.31,.47),anchor.z+Math.cos(edgeAngle)*edge);
+    const edgeAngle=anchor.heading+Math.PI+.15+2.57-1.39*smooth(sec,.68,1.5)+.83*smooth(sec,3.1,5.5);
+    const edge=6.4*smooth(sec,.66,1.07);
+    g.position.set(anchor.x+Math.sin(edgeAngle)*edge,shipY+1.24*kick+1.65*slam,anchor.z+Math.cos(edgeAngle)*edge);
     g.rotation.set(pitchUp, anchor.heading + Math.sin(au * Math.PI * 1.6) * 0.22, roll,"YXZ");
     g.scale.setScalar(MERRY_SCALE);
     journeyManager.skypieaMerryY = shipY;
 
     // Towering churning water column (Knock Up Stream)
-    const surge = smooth(au,.31,.4);
+    const surge = smooth(sec,FIRE,.88);
     geyserUniforms.uTime.value = t;
     geyserUniforms.uSurge.value = surge;
     geyserUniforms.uOpacity.value = Math.min(1, surge * 1.15);
-    const colHeight = Math.max(.2,shipY+9.55);
+    const colHeight = Math.max(.2,shipY+9.55+Math.min(0,slam*1.6));
     geyserUniforms.uHeight.value=colHeight;
     geyser.visible = surge>0;
     geyser.position.set(anchor.x, colHeight * 0.5 - 10, anchor.z);
@@ -566,8 +589,16 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     sprayMaterial.opacity=.6*smooth(au,.18,.32);
     const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
     spraySeeds.forEach((sd,i)=>{
-      const life=(sd.phase+t*(.59+sd.speed*.57))%1;
-      const base=i%4===0 || au<.32;
+      const layer=i%3;
+      const life=(sd.phase+t*(.6+layer*.5+sd.speed*.37))%1;
+      const base=i%4===0 || sec<.75;
+      if(!base && i%5===1){
+        const band=Math.floor(i/45);
+        const h=(band*29+12)%241;
+        const radius=13+sd.radius*.18;
+        attr.setXYZ(i,anchor.x+Math.cos(sd.angle)*radius,h+sd.phase*3,anchor.z+Math.sin(sd.angle)*radius);
+        return;
+      }
       const a=sd.angle+life*.76+t*.49;
       const r=base?11+life*(4+sd.radius*.18):6+life*(7+sd.radius*.17);
       const y=base?-3+life*(1-life)*(3+surge*48):shipY+life*(6+sd.radius*.13)-life*life*69;
@@ -653,7 +684,8 @@ export function SkypieaStormSystem({ reducedMotion = false }: { reducedMotion?: 
   },[]);
   useFrame(() => {
     const phase=journeyManager.skypieaAscent;
-    audioManager.setVoyageLayer(phase==="ascending" ? "launch" :
+    const flight=journeyManager.skypieaAscentProgress*ASCENT_SECONDS;
+    audioManager.setVoyageLayer(phase==="ascending" ? (flight<FIRE || flight>6.18?"hush":"launch") :
       phase==="arrival" || phase==="island" ? phase :
       phase==="descending" ? "return" :
       phase==="swapping" || daylight.storm.value>.16 ? "storm" : "sea");
