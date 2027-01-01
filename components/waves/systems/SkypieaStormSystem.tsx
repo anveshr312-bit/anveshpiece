@@ -50,8 +50,7 @@ function PendingOctopus(){
   return null;
 }
 
-// The crest crosses the lens before the hidden cut. Coverage stays at
-// one throughout the cut even at the maximum permitted frame delta.
+// Lens droplets only. OceanSystem raises the actual swell in world space.
 const BREAKER=`
   varying vec2 v;
   uniform float sec;
@@ -82,17 +81,8 @@ const BREAKER=`
       gl_FragColor=vec4(mix(vec3(.08,.19,.27),vec3(.9,.98,1.),smoothstep(.03,.09,d.y)),bead*.68);
       return;
     }
-    if(sec<.42)discard;
-    float lift=smoothstep(.46,1.09,sec)*(1.-smoothstep(1.58,2.18,sec));
-    if(reduced){gl_FragColor=vec4(.04,.11,.17,smoothstep(.85,1.23,sec)*(1.-smoothstep(1.53,1.94,sec)));return;}
-    vec2 p=vec2(v.x*8.,v.y*4.-sec*4.7);
-    float n=.56*noise(p)+.28*noise(p*2.7)+.16*noise(p*7.3);
-    float crest=-.31+1.68*lift+.15*sin(6.*v.x+sec*5.)+.34*(n-.5);
-    float d=crest-v.y;
-    float curl=sin(17.*d+6.*n+sec*8.);
-    float foam=smoothstep(.55,.91,n+.17*(noise(p*27.)-.5)+.12*(noise(p*63.)-.5)+.16*curl+.55*exp(-max(0.,d)*6.));
-    vec3 c=mix(vec3(.012,.059,.105),vec3(.08,.4,.47),n*exp(-max(0.,d)*.75));
-    gl_FragColor=vec4(mix(c,vec3(.67,.83,.86),foam*.84),smoothstep(-.055,.012,d));
+    float opacity=smoothstep(.85,1.23,sec)*(1.-smoothstep(1.53,1.94,sec));
+    gl_FragColor=vec4(.04,.11,.17,reduced?opacity:0.);
   }`;
 
 const GEYSER_VERT = `
@@ -514,17 +504,34 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       // Read the same value here so exactly one hull is visible on every frame.
       g.visible=journeyManager.skypieaAscentProgress>=.5;
       journeyManager.skypieaAscentProgress=t/SWAP_DUR;
-      breaker.value=t;
-      curtain.visible=t<2.21;
+      breaker.value=reduced?t:3+Math.max(0,t-1.84);
+      curtain.visible=reduced || t>1.84;
+      if(t-dt<2.04 && t>=2.04)audioManager.playSfx("reveal");
+      gust.value=reduced?0:Math.exp(-(((t-2.25)/.13)**2))*2.2;
       const light=THREE.MathUtils.smoothstep(t,1.78,2.42);
-      const strike=reduced?0:Math.exp(-(((t-1.91)/.098)**2));
+      const strike=reduced?0:Math.exp(-(((t-2.15)/.098)**2));
       reveal.value.set(light,strike);
       const y=-3+sea.height-.12;
       g.position.set(anchor.x,y,anchor.z);
       g.rotation.set(-sea.dx*.32,anchor.heading,sea.dz*.27,"YXZ");
       g.scale.setScalar(MERRY_SCALE);
       journeyManager.skypieaMerryY=y;
-      geyser.visible=boil.visible=sprayPts.visible=false;
+      geyser.visible=boil.visible=false;
+      sprayPts.visible=!reduced && t>.46 && t<1.98;
+      if(sprayPts.visible){
+        const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
+        const angle=anchor.heading+Math.PI+.15;
+        const sn=Math.sin(angle),cs=Math.cos(angle);
+        const fade=THREE.MathUtils.smoothstep(t,.46,.94)*(1-THREE.MathUtils.smoothstep(t,1.34,1.98));
+        sprayMaterial.size=1.38;
+        sprayMaterial.opacity=.56*fade;
+        spraySeeds.forEach((s,i)=>{
+          const age=(t*1.24+s.phase)%1;
+          const x=Math.cos(s.angle)*s.radius*.55,z=30+age*16;
+          attr.setXYZ(i,anchor.x+cs*x+sn*z,-3+fade*age*(1-age)*76,anchor.z-sn*x+cs*z);
+        });
+        attr.needsUpdate=true;
+      }
       return;
     }
     curtain.visible=!reduced && t-SWAP_DUR>=FIRE;

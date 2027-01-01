@@ -11,7 +11,7 @@ import {
 import type { EncounterSoundId } from "@/lib/journey/encounters";
 
 export type SfxId =
-  | "timber" | "stream-rise" | "stream-spray"
+  | "reveal" | "timber" | "stream-rise" | "stream-spray"
   | "sky-fall" | "sky-fill" | "sky-catch" | "sky-splash"
   | "menu-move"
   | "menu-confirm"
@@ -636,6 +636,11 @@ class GameAudioManager {
 
     const t = ctx.currentTime;
     switch (id) {
+      case "reveal":
+        this.synthWarmTone(ctx,t,196,294,.24,.075);
+        this.synthWarmTone(ctx,t+.1,392,588,.39,.063);
+        this.synthWoodTick(ctx,t+.18,102,.17,.32);
+        break;
       case "timber":
         for(let i=0;i<6;i++) this.synthWoodTick(ctx,t+i*.06,154-i*13,.11,.19);
         break;

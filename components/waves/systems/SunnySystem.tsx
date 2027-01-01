@@ -3,7 +3,7 @@
 import { HANDOFF, returnTime } from "./SkyReturn";
 import React, { useRef, MutableRefObject, useEffect } from "react";
 import { sampleSea } from "./Swell";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
@@ -36,6 +36,7 @@ export function SunnySystem({
   enableParticles?: boolean;
 }) {
   const { scene } = useGLTF(SUNNY_GLB_PATH);
+  const {gl,camera,scene:world}=useThree();
   const shipRef = useRef<THREE.Group>(null);
   const currentPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
   const lastShipPos = useRef(new THREE.Vector3().copy(SHIP_START_POS));
@@ -102,6 +103,10 @@ export function SunnySystem({
     });
     journeyManager.setSunnyReady(true, false);
   }, [scene, anisotropy, enableShadows]);
+
+  useEffect(()=>{
+    void gl.compileAsync(scene,camera,world).catch(()=>{ /* renderer compiles on draw */ });
+  },[gl,camera,scene,world]);
 
   useFrame(({clock}, delta) => {
     if (!shipRef.current) return;

@@ -320,12 +320,12 @@ export function CameraSystem({
         if (skyState === "swapping") {
           const ease=THREE.MathUtils.smoothstep;
           const drop=reducedMotion?1:ease(u,0,.37);
-          const cut=ease(u,.404,.56);
-          const push=reducedMotion?0:ease(u,.69,1);
+          const cut=reducedMotion?ease(u,.4,.6):ease(u,.415,.595);
+          const push=reducedMotion?0:ease(u,.78,1);
           const ang=anchor.heading+Math.PI+.15+cut*(1.95+push*.62);
           const dist=77-19*drop-31*cut-9*push;
           _pos.set(anchor.x+Math.sin(ang)*dist,10-7*drop-2.1*cut,anchor.z+Math.cos(ang)*dist);
-          _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-4.8*cut,anchor.z+Math.cos(anchor.heading)*push*2);
+          _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-.65*cut-4.15*push,anchor.z+Math.cos(anchor.heading)*push*2);
         } else {
           const ease=THREE.MathUtils.smoothstep;
           const sec=u*ASCENT_SECONDS;

@@ -50,9 +50,10 @@ function patchMaritimeWaterShader(water: Water) {
     console.warn("Water vertex shader changed. Using stock Water.");
     return;
   }
+  mat.uniforms.uBreaker = { value: new THREE.Vector3(0,0,-1) };
   mat.uniforms.uStream = {value:new THREE.Vector3(0,0,-1)};
   mat.uniforms.uSeaTime = { value: 0 };
-  mat.vertexShader = "uniform vec3 uStream;\n"+swellGLSL + vertex
+  mat.vertexShader = "uniform vec3 uBreaker; uniform vec3 uStream;\n"+swellGLSL + vertex
     .replace("mirrorCoord = modelMatrix * vec4( position, 1.0 );", `
       mirrorCoord = modelMatrix * vec4( position, 1.0 );
       vec2 origin = mirrorCoord.xz;
@@ -65,6 +66,21 @@ function patchMaritimeWaterShader(water: Water) {
         shift*=1.-calm;
         slope*=1.-calm;
         shift.y+=calm*(-1.65*exp(-.0025*r*r)+smoothstep(.13,.28,uStream.z)*1.2*exp(-.033*(r-13.)*(r-13.)));
+      }
+      if(uBreaker.z>0.){
+        // Form the lip on the same displaced grid as the swell. The crest
+        // travels toward the lens and folds forward over the steeper face.
+        vec2 axis=normalize(cameraPosition.xz-uBreaker.xy);
+        vec2 ray=cameraPosition.xz-origin;
+        float across=dot(ray,vec2(-axis.y,axis.x));
+        float t=uBreaker.z;
+        float rise=smoothstep(.32,1.13,t)*(1.-smoothstep(1.55,2.25,t));
+        float ridge=26.-7.*t+1.2*sin(.28*across+4.*t);
+        float d=dot(ray,axis)-ridge;
+        float peak=rise*exp(-d*d*.032)*(1.-smoothstep(25.,50.,abs(across)));
+        shift.y+=peak*(21.+1.8*sin(across*.54+5.*t));
+        shift.xz+=axis*peak*peak*5.;
+        slope+=axis*clamp(d*peak*.74,-1.6,1.6);
       }
       mirrorCoord.xyz += shift;
       vSlope = slope;
@@ -80,6 +96,7 @@ varying float vHeight;
 uniform vec3 uHorizon;
 uniform float uSunset;
 uniform float uStorm;
+uniform vec3 uBreaker;
 uniform vec3 uStream;
 uniform float uAirborne;
 uniform float uLanding;
@@ -274,6 +291,11 @@ uniform float uShipActive;`
       float foam=exp(-.14*pow(abs(r-13.-curl*1.35),2.));
       float spiral=smoothstep(.52,.99,curl+fleck)*smoothstep(3.,9.,r)*(1.-smoothstep(13.,23.,r));
       albedo=mix(albedo,foamWhite,swirl*min(.94,foam*.66+spiral*.57));
+    }
+    if(uBreaker.z>0.){
+      float lipFoam=smoothstep(5.,12.,vHeight+fleck*5.+noise.x*2.);
+      float lace=sin(worldPosition.y*4.+fleck*19.+time*8.);
+      albedo=mix(albedo,foamWhite,lipFoam*(.48+.36*fleck+.14*lace));
     }
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<170.) {
@@ -573,6 +595,7 @@ export function OceanSystem({
       }
     }
     const anchor=journeyManager.skypieaAnchor;
+    mat.uniforms.uBreaker?.value.set(anchor.x,anchor.z,!reducedMotion && journeyManager.skypieaAscent==="swapping"?journeyManager.skypieaAscentProgress*2.76:-1);
     mat.uniforms.uStream?.value.set(anchor.x,anchor.z,journeyManager.skypieaAscent==="ascending"?streamPhase(journeyManager.skypieaAscentProgress):-1);
     if (mat.uniforms.uShipPos?.value) {
       mat.uniforms.uShipPos.value.set(
