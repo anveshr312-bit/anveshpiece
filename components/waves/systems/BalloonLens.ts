@@ -33,8 +33,8 @@ export function makeLens(){
         vec4 c=vec4(0.);
         if(contact>=0.){
           // Extend the mantle across the glass until the hull transfer finishes.
-          float press=1.-smoothstep(.18,.43,contact);
-          vec4 skin=texture2D(source,vec2(.5,.61));
+          float press=1.-smoothstep(.19,.56,contact);
+          vec4 skin=texture2D(source,vec2(.5,.62)+(v-.5)*.12);
           c=texture2D(source,v);
           c.rgb+=(1.-c.a)*press*skin.rgb/max(.001,skin.a);
           c.a+=press*(1.-c.a);
@@ -47,18 +47,21 @@ export function makeLens(){
           float shine=(.52*rim*smoothstep(.05,1.,p.y-p.x)+.86*spec)
             *(1.-smoothstep(.025,.38,contact));
           float fog=(.084*rim+.092*(1.-smoothstep(.3,1.,r)))*(.73+.27*sin(5.*p.x+3.*p.y))
-            *smoothstep(0.,.23,contact)*(1.-smoothstep(.36,1.11,contact));
-          float fade=smoothstep(.06,.39,contact)*(1.-smoothstep(.79,1.51,contact));
-          float drag=1.8*smoothstep(.15,.74,contact);
+            *smoothstep(0.,.23,contact)*(1.-smoothstep(1.51,2.74,contact));
+          float fade=smoothstep(.05,.12,contact)*(1.-smoothstep(1.49,2.78,contact));
+          float drag=1.15*smoothstep(.7,.94,contact)+1.4*smoothstep(1.19,1.58,contact);
           float prints=0.;
           for(int i=0;i<5;i++){
             float u=float(i);
-            vec2 q=vec2(.43+.23*u,-.58-.11*u-.04*sin(4.*u));
-            prints+=cup(wetPos-q,.177-.016*u,drag);
-            prints+=cup(wetPos-vec2(-q.x,q.y+.1*cos(u)),.155-.012*u,drag*.7);
+            float age=contact-.06-u*.055;
+            float pop=smoothstep(0.,.04,age);
+            float stretch=1.+.28*exp(-max(0.,age)*12.)*sin(age*49.);
+            vec2 q=vec2(.45+.225*u+.12*pop,-.73-.145*u-.065*sin(4.*u));
+            prints+=pop*cup(wetPos-q,(.22-.016*u)*stretch,drag);
+            prints+=pop*cup(wetPos-vec2(-q.x,q.y+.1*cos(u)),(.18-.012*u)*stretch,drag*.7);
           }
           float bead=cup(wetPos-vec2(-.76,.11-.32*contact*contact),.049,.05);
-          float a=min(1.,shine+fog+fade*(.43*prints+.52*bead));
+          float a=min(1.,shine+fog+fade*(.73*prints+.52*bead));
           c=mix(c,vec4(.88,.97,1.,1.),a);
         }else if(gaussian){
           float total=0.;
@@ -104,9 +107,22 @@ export function makeLens(){
         programs.push(gl.compileAsync(close,camera));
         gl.setRenderTarget(temp);
         programs.push(gl.compileAsync(screen,camera));
-        void Promise.all(programs).catch(()=>{ /* lazy compilation on first draw */ });
+        // Compile the actual model and upload morph targets while the
+        // stream is playing. A private render target keeps the rig offscreen.
+        let cancelled=false;
+        void Promise.all(programs).then(()=>{
+          if(cancelled)return;
+          const saved=gl.getRenderTarget();
+          try{
+            gl.setRenderTarget(layer);
+            const preview=new T.PerspectiveCamera(46,1,.1,20);
+            preview.position.z=6;
+            gl.render(close,preview);
+          }finally{gl.setRenderTarget(saved);}
+        }).catch(()=>{ /* lazy compilation on first draw */ });
+        return ()=>{cancelled=true;if(page)page.style.willChange=previous??"";};
       }finally{gl.setRenderTarget(old);}
-      return ()=>{if(page)page.style.willChange=previous??"";};
+
     },
     prime(canvas:HTMLCanvasElement){
       const page=canvas.closest("main");

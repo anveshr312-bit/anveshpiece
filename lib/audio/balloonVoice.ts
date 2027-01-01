@@ -46,7 +46,7 @@ export function balloonVoice(ctx:AudioContext,bus:GainNode,noise:AudioBuffer){
       const now=ctx.currentTime;
       const force=Math.min(1,speed/170);
       filter.frequency.setTargetAtTime(700+force*2900,now,.018);
-      buzz.frequency.setTargetAtTime(57+force*142,now,.013);
+      buzz.frequency.setTargetAtTime(57+force*142+182*Math.max(0,1-until/.53),now,.013);
       pulse.frequency.setTargetAtTime(7+force*21,now,.016);
       gate.gain.setTargetAtTime(.48+.32*force,now,.016);
       if(until>.055)return;
@@ -62,9 +62,17 @@ export function balloonVoice(ctx:AudioContext,bus:GainNode,noise:AudioBuffer){
       thump.frequency.setValueAtTime(106,hit);
       thump.frequency.exponentialRampToValueAtTime(38,hit+.16);
       squeak(hit,1280,325,.126,.13);
-      squeak(hit+.14,535,970,.18,.049);
-      squeak(hit+.34,850,235,.39,.055);
-      squeak(hit+.65,374,138,.33,.037);
+      // Short filtered wet transient, followed by five successive cup contacts.
+      const smack=ctx.createBufferSource(), tap=ctx.createGain();
+      smack.buffer=noise;
+      smack.connect(tap);tap.connect(output);
+      tap.gain.setValueAtTime(.25,hit);
+      tap.gain.exponentialRampToValueAtTime(.0001,hit+.093);
+      smack.start(hit);smack.stop(hit+.1);sources.push(smack);
+      for(let i=0;i<5;i++)squeak(hit+.06+i*.055,550+i*55,135+i*24,.054,.095);
+      squeak(hit+.73,535,920,.19,.064);
+      squeak(hit+1.19,815,318,.26,.073);
+      squeak(hit+1.59,434,126,.69,.053);
     },
     dispose(){
       const now=ctx.currentTime;

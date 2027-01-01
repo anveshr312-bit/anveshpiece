@@ -624,7 +624,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
   return (
     <>
       {(phase === "ascending" || phase === "arrival" || phase === "island" || phase === "descending") && <WhiteSea passenger={passenger} source={scene} reduced={reduced} />}
-      {(phase === "island" || phase === "descending") && !reduced && (
+      {(phase === "ascending" || phase === "arrival" || phase === "island" || phase === "descending") && !reduced && (
         <React.Suspense fallback={<PendingOctopus />}><BalloonOctopus merry={groupRef} passenger={passenger} /></React.Suspense>
       )}
       <group ref={groupRef} visible={false}>

@@ -99,23 +99,24 @@ export function BalloonOctopus({merry,passenger}:{
     const {flight,velocity,whip,plume,previous,trail,ndc,lastNdc}=dynamics;
     const age=sec-CLEAR;
     const elapsed=sec-HIT_TIME;
-    if(elapsed>1.53){gl.render(scene,camera);return;}
+    if(elapsed>2.81){gl.render(scene,camera);return;}
     const dt=dynamics.lastFrame<0 ? 0 : Math.max(0,Math.min(.08,age-dynamics.lastFrame));
     dynamics.lastFrame=age;
-    const stopped=elapsed>=0 && elapsed<.045;
-    const release=Math.max(0,elapsed-.045);
+    const stopped=elapsed>=0 && elapsed<3/60;
+    const release=Math.max(0,elapsed-3/60);
     const poseTime=elapsed<0 ? sec : HIT_TIME+release;
     const t=poseTime-CLEAR;
-    const launch=ease(age,.12,.64);
+    const breath=ease(age,-.08,.19)*(1-ease(age,.29,.49));
+    const launch=ease(age,.29,.71);
     const load=Math.sin(Math.PI*ease(sec,1.5,2.5));
     const fill=ease(sec,-CLOUD_EXIT,.95);
     const rush=T.MathUtils.clamp((age-2)/.48,0,1);
     const approach=rush*rush;
     const arc=launch*(1-ease(age,2,2.42));
-    const scale=(9.45+1.05*fill)*(1-.51*ease(age,.21,1.89))*(1-.29*arc);
+    const scale=(1+.095*breath)*(9.45+1.05*fill)*(1-.51*ease(age,.21,1.89))*(1-.29*arc);
     const portrait=1-ease(cam.aspect,.5,1.2);
-    const peel=T.MathUtils.clamp(release/1.19,0,1);
-    const pressure=elapsed<0 ? 0 : 1-ease(release,.06,.49);
+    const peel=T.MathUtils.clamp((release-.65)/1.77,0,1);
+    const pressure=elapsed<0 ? 0 : 1-.55*ease(release,.08,.26)-.45*ease(release,.74,1.4);
     flight.advance(Math.min(age,2));
     whip.resetPose();
     arms.forEach((arm,i)=>{
@@ -135,17 +136,21 @@ export function BalloonOctopus({merry,passenger}:{
         if(j!==undefined)weights[j]+=(.035+.17*launch)*Math.sin(trailing-k*1.35);
       }
     });
-    const blink=.83*Math.exp(-(((sec-1.67)/.081)**2))+.54*Math.exp(-(((t-2.61)/.069)**2));
+    // Let the face register before a single embarrassed blink.
+    const blink=.83*Math.exp(-(((sec-1.67)/.081)**2))+.97*Math.exp(-(((release-.48)/.069)**2));
+    const wince=elapsed<0?0:1-ease(release,.02,.2);
+    const glance=ease(release,.53,.7)*(1-ease(release,.89,1.2));
     for(const {o,base,pos,pupil} of eyes){
-      o.scale.y=base.y*(1-blink);
+      o.scale.y=base.y*(1-blink)*(1+.32*breath-.56*wince);
+      o.scale.x=base.x*(1+.2*wince+.1*breath);
       o.position.y=pos.y*(1-blink)-(pupil ? .021*(1-launch):0);
-      if(pupil)o.position.x=pos.x+.021*arc*Math.sin(t*13)-Math.sign(pos.x)*.029*rush;
+      if(pupil)o.position.x=pos.x+.018*glance+.021*arc*Math.sin(t*13)-Math.sign(pos.x)*.029*rush;
     }
     const slack=ease(sec,TOUCHDOWN,UNWRAP);
     const rise=ease(sec,UNWRAP+.57,CLEAR+.18);
     const clearance=10*ease(sec,CLEAR-.13,CLEAR+.34);
-    const lift=17.8+2.6*fill+1.15*load-1.6*slack+6*rise+clearance;
-    const vertical=scale*(1+.06*load-.06*slack*(1-launch));
+    const lift=17.8+1.12*breath+2.6*fill+1.15*load-1.6*slack+6*rise+clearance;
+    const vertical=scale*(1+.085*breath+.06*load-.06*slack*(1-launch));
     cradle(sec,(lift+.36)/vertical,ease(sec,CLEAR+.27,CLEAR+.79));
     if(onCloud){
       // WhiteSea renders the very same actor under the ship's transform.
@@ -162,15 +167,18 @@ export function BalloonOctopus({merry,passenger}:{
     if(!hull){gl.render(scene,cam);return;}
     const p=flight.position;
     const contact=4.8*Math.max(1,1.21/cam.aspect);
+    const recoil=.82*ease(release,.06,.32);
+    // Two short slips, each followed by a hold before gravity wins.
+    const slip=.118*ease(release,.68,.86)+.185*ease(release,1.14,1.38);
+    const drop=ease(release,1.53,2.46);
     // Carry the last jet's tangent into a pressurized dash. The screen
     // position and velocity both match the free flight at the join.
     const carry=.48*rush*(1-rush)**3;
-    const distance=T.MathUtils.lerp(p.z,contact,approach)+carry*flight.velocity.z+11*peel*peel;
+    const distance=T.MathUtils.lerp(p.z,contact,approach)+carry*flight.velocity.z+recoil+10*drop*drop;
     const half=distance*Math.tan(cam.fov*Math.PI/360);
     const x=(p.x*(1-approach)+carry*flight.velocity.x)*(1-.52*portrait)+.13*peel;
     // Sticky at first, then gravity pulls the whole mantle past the bottom edge.
-    const slip=.09*ease(release,.1,.23)+.16*ease(release,.32,.49);
-    const slide=.11*peel+slip+1.16*peel*peel+peel**4*3.7;
+    const slide=.052*peel+slip+1.53*drop+3.4*drop**3;
     const y=T.MathUtils.lerp(p.y*.67,.075,approach)+.67*carry*flight.velocity.y;
     point.set(x*half*cam.aspect,y*half-slide*scale,-distance)
       .applyQuaternion(cam.quaternion).add(cam.position);
@@ -181,10 +189,10 @@ export function BalloonOctopus({merry,passenger}:{
     turn.copy(cam.quaternion);
     obj.quaternion.slerp(turn,launch);
     const tumble=2*Math.PI*ease(t,.73,1.48);
-    obj.rotateZ(tumble-arc*Math.atan2(flight.velocity.x,1.7+flight.velocity.y*.16)-.49*peel);
-    obj.rotateX(arc*.33*Math.sin(13*t)+.19*peel);
+    obj.rotateZ(tumble-arc*Math.atan2(flight.velocity.x,1.7+flight.velocity.y*.16)-.16*slip-.44*drop);
+    obj.rotateX(arc*.33*Math.sin(13*t)+.19*drop);
     obj.rotateY(.67*arc*Math.cos(11*t));
-    obj.scale.set(scale*(1+.38*pressure),vertical*(1-.32*pressure+.17*Math.sin(peel*Math.PI)),
+    obj.scale.set(scale*(1+.38*pressure),vertical*(1-.32*pressure+.13*Math.sin(peel*Math.PI)),
       scale*(1-.63*pressure));
     obj.updateMatrixWorld(true);
     cam.updateMatrixWorld();
@@ -196,7 +204,7 @@ export function BalloonOctopus({merry,passenger}:{
     previous.copy(obj.position);
     lastNdc.copy(ndc);
     if(elapsed>=0)trail.set(0,0);
-    if(age>0){
+    if(age>.22){
       if(!dynamics.voice && elapsed<0)dynamics.voice=audioManager.balloonVoice();
       dynamics.voice?.update(velocity.length(),-elapsed);
       whip.apply(velocity,stopped?0:dt,arc);
@@ -205,7 +213,7 @@ export function BalloonOctopus({merry,passenger}:{
         focus.hit();
       }
     }
-    plume.update(obj,velocity,stopped?0:dt,age,age>.05 && elapsed<0);
+    plume.update(obj,velocity,stopped?0:dt,age,age>.29 && elapsed<0);
     focus.render(gl,cam,scene,trail,-elapsed);
   },1);
   return null;

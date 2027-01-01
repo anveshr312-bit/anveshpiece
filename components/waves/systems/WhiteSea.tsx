@@ -502,7 +502,32 @@ export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:bool
   const elapsed=useRef(0);
   const shot=useMemo(()=>buildScene(source,["low","lite"].includes(graphicsQuality.resolvedTier)),[source]);
   const glContext=useThree(state=>state.gl);
-  useEffect(()=>{void preloadSkyIsland();void shot.warm(glContext);return ()=>shot.dispose();},[shot,glContext]);
+  useEffect(()=>{
+    let cancelled=false;
+    let frame=0;
+    void shot.warm(glContext);
+    // Upload at most one unique island texture per frame during flight.
+    // A skip can otherwise send the whole GLB to the GPU on the same draw.
+    void preloadSkyIsland().then(()=>{
+      if(cancelled || !islandSource)return;
+      const maps=new Set<T.Texture>();
+      islandSource.traverse(o=>{
+        if(!(o instanceof T.Mesh))return;
+        for(const mat of Array.isArray(o.material)?o.material:[o.material]){
+          for(const value of Object.values(mat))if(value instanceof T.Texture)maps.add(value);
+        }
+      });
+      const queue=Array.from(maps);
+      function upload(){
+        const map=queue.pop();
+        if(!map || cancelled)return;
+        glContext.initTexture(map);
+        if(queue.length)frame=requestAnimationFrame(upload);
+      }
+      frame=requestAnimationFrame(upload);
+    });
+    return ()=>{cancelled=true;cancelAnimationFrame(frame);shot.dispose();};
+  },[shot,glContext]);
   useFrame(({gl,size,scene,camera},delta)=>{
     const phase=journeyManager.skypieaAscent;
     if(phase==="ascending"){gl.render(scene,camera);return;}
