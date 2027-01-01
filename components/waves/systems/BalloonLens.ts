@@ -32,7 +32,12 @@ export function makeLens(){
       void main(){
         vec4 c=vec4(0.);
         if(contact>=0.){
+          // Extend the mantle across the glass until the hull transfer finishes.
+          float press=1.-smoothstep(.18,.43,contact);
+          vec4 skin=texture2D(source,vec2(.5,.61));
           c=texture2D(source,v);
+          c.rgb+=(1.-c.a)*press*skin.rgb/max(.001,skin.a);
+          c.a+=press*(1.-c.a);
           vec2 p=(v-vec2(.5,.49))/vec2(.29,.205);
           vec2 wetPos=p;
           p+=.017*sin(p.yx*16.)+.023*cos(p.yx*9.);

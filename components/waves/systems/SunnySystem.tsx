@@ -1,6 +1,6 @@
 "use client";
 
-import { HANDOFF, returnTime } from "./SkyReturn";
+import { HANDOFF, returnTime, returnOffset } from "./SkyReturn";
 import React, { useRef, MutableRefObject, useEffect } from "react";
 import { sampleSea } from "./Swell";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -35,6 +35,7 @@ export function SunnySystem({
   enableShadows?: boolean;
   enableParticles?: boolean;
 }) {
+  const snap=useRef({value:0});
   const { scene } = useGLTF(SUNNY_GLB_PATH);
   const {gl,camera,scene:world}=useThree();
   const shipRef = useRef<THREE.Group>(null);
@@ -70,12 +71,13 @@ export function SunnySystem({
           // The two broad, shallow cloth panels in thousand_sunny_v1.glb use Z-up coordinates.
           if (mat.name === "surface_006" || mat.name === "surface_010") {
             mat.onBeforeCompile = shader => {
+              shader.uniforms.uSnap=snap.current;
               shader.uniforms.uWind = wind.current;
-              shader.vertexShader = "uniform float uWind;\n" + shader.vertexShader.replace(
+              shader.vertexShader = "uniform float uSnap; uniform float uWind;\n" + shader.vertexShader.replace(
                 "#include <begin_vertex>",
                 `#include <begin_vertex>
                  float span = max(0.,1.-pow(abs(position.x)/1640.,2.));
-                 transformed.y += span * (90. * sin(position.z*.006 + uWind*1.7) + 20. * sin(position.x*.009 + uWind*3.6));`
+                 transformed.y += span * (320.*uSnap + 90. * sin(position.z*.006 + uWind*1.7) + 20. * sin(position.x*.009 + uWind*3.6));`
               );
             };
             mat.needsUpdate = true;
@@ -133,7 +135,7 @@ export function SunnySystem({
     const skypieaMode = journeyManager.skypieaAscent;
     const swappedToMerry =
       skypieaMode === "ascending" ||
-      skypieaMode === "arrival" || skypieaMode === "island" || (skypieaMode === "descending" && returnTime(journeyManager.skypieaAscentProgress) < HANDOFF) ||
+      skypieaMode === "arrival" || skypieaMode === "island" || (skypieaMode === "descending" && (reducedMotion ? journeyManager.skypieaAscentProgress<.5 : returnTime(journeyManager.skypieaAscentProgress) < HANDOFF)) ||
       (skypieaMode === "swapping" && journeyManager.skypieaAscentProgress >= 0.50);
 
     shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue && !swappedToMerry;
@@ -155,6 +157,11 @@ export function SunnySystem({
         const advance=-6*(1-journeyManager.skypieaAscentProgress)**2;
         position.x+=Math.sin(rotationY)*advance;
         position.z+=Math.cos(rotationY)*advance;
+      }
+      if(skypieaMode==="descending" && !reducedMotion){
+        const glide=returnOffset(returnTime(journeyManager.skypieaAscentProgress));
+        position.x+=Math.sin(rotationY)*glide;
+        position.z+=Math.cos(rotationY)*glide;
       }
       lastShipPos.current.copy(position);
       Object.assign(journeyManager.skypieaAnchor,{x:position.x,z:position.z,heading:rotationY});
@@ -211,7 +218,7 @@ export function SunnySystem({
       phase === WorldPhase.FREE_ROAM
     ) {
       const transform = getShipWorldTransform(smoothedSailing.current);
-      currentPos.current.copy(skypieaMode==="swapping"?lastShipPos.current:transform.position);
+      currentPos.current.copy(skypieaMode==="swapping" || skypieaMode==="descending"?lastShipPos.current:transform.position);
       headingY = transform.rotationY;
       bankRoll = transform.bankRoll;
     }
@@ -241,7 +248,12 @@ export function SunnySystem({
     const splash = age>=2 && age<2.65 ? 1-(age-2)/.65 : 0;
     journeyManager.burstLift=lift;
     shipRef.current.position.y += heave + lift;
-    pose.set(pitch - .32*Math.sin(2*Math.PI*flight),headingY,
+    const sailing=skypieaMode==="descending" && !reducedMotion;
+    const since=sailing?Math.max(0,returnTime(journeyManager.skypieaAscentProgress)-HANDOFF):0;
+    const rebound=sailing?Math.sin(7*since)*Math.exp(-1.85*since):0;
+    shipRef.current.position.y+=1.45*rebound;
+    snap.current.value=sailing?Math.sin(10*since)*Math.exp(-2.4*since):0;
+    pose.set(pitch + .088*rebound - .32*Math.sin(2*Math.PI*flight),headingY,
       roll + bankRoll + .12*Math.sin(Math.PI*flight));
     shipRef.current.quaternion.setFromEuler(pose);
     if (jet.current) {

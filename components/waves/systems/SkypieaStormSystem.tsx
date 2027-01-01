@@ -435,9 +435,16 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const sea = sampleSea(anchor.x, anchor.z, clock.elapsedTime);
 
     if (state === "descending") {
-      const u = Math.min(1,t/DROP_SECONDS);
+      // Sunny publishes its pose at -1. Test the same clock before advancing.
+      const previous=journeyManager.skypieaAscentProgress;
+      const u = Math.min(1,t/(reduced?1:DROP_SECONDS));
       journeyManager.skypieaAscentProgress=u;
-      const done=reduced || u>=1;
+      const done=u>=1;
+      if(reduced){
+        g.visible=curtain.visible=geyser.visible=boil.visible=sprayPts.visible=false;
+        if(done)journeyManager.resumeBlueSea();
+        return;
+      }
       const sec=returnTime(u);
       const ease=THREE.MathUtils.smoothstep;
       if(!done && !journeyManager.orientationPaused && !document.hidden){
@@ -455,7 +462,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       const load=Math.sin(brake*Math.PI);
       const bank=Math.sin(glide*Math.PI);
       gust.value=(.25+.74*bank+.52*load)*Math.sin(sec*14)+bounce*.35;
-      g.visible=!done && sec<HANDOFF;
+      g.visible=!done && returnTime(previous)<HANDOFF;
       // The ocean mesh sits at -3. Settle the keel below the sampled wave
       // before transferring the load, even on the first rebound.
       const surface=sea.height-3;

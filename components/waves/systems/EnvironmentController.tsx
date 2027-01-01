@@ -5,6 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
+import { HANDOFF, returnTime } from "./SkyReturn";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
 // All passes share one motivated sun and the same linear-space horizon colour.
@@ -264,7 +265,9 @@ export function EnvironmentController({
     const ascentBreak = journeyManager.skypieaAscent === "ascending"
       ? THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress, 0.55, 0.92)
       : 0;
-    const targetStorm = inSkypieaZone * (1 - ascentBreak);
+    const clearing=journeyManager.skypieaAscent==="descending"
+      ? THREE.MathUtils.smoothstep(returnTime(journeyManager.skypieaAscentProgress),HANDOFF-.32,HANDOFF+.49) : 0;
+    const targetStorm = inSkypieaZone * (1 - ascentBreak) * (1-.82*clearing);
     const storm = daylight.storm.value = THREE.MathUtils.damp(daylight.storm.value, targetStorm, 2.2, dt);
 
     // Subtle rolling lightning flashes while inside the Skypiea storm

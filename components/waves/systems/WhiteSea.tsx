@@ -334,7 +334,7 @@ function buildScene(source: T.Group, low: boolean) {
   scene.add(sea.group,spray);
   let land:T.Group|undefined;
   const target=new T.Vector3();
-  function draw(gl:T.WebGLRenderer,aspect:number,t:number) {
+  function draw(gl:T.WebGLRenderer,aspect:number,t:number,holdPose=false) {
     time.value=t;
     camera.aspect=aspect;
     const wide=t>=10;
@@ -414,7 +414,7 @@ function buildScene(source: T.Group, low: boolean) {
     }else{
       set(.39*(1-u),1.79+.56*portrait,7.54+.46*u-portrait*4,0,3.55+.56*portrait,30,37+portrait*8);
     }
-    if(journeyManager.skypieaAscent==="descending"){
+    if(journeyManager.skypieaAscent==="descending" && !holdPose){
       const sec=returnTime(journeyManager.skypieaAscentProgress)+CLOUD_EXIT;
       const pull=smooth(sec,.36,2.12), dive=smooth(sec,1.52,CLOUD_EXIT);
       ship.position.z-=3.6*pull;
@@ -506,6 +506,11 @@ export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:bool
   useFrame(({gl,size,scene,camera},delta)=>{
     const phase=journeyManager.skypieaAscent;
     if(phase==="ascending"){gl.render(scene,camera);return;}
+    if(phase==="descending" && reduced){
+      if(journeyManager.skypieaAscentProgress<.5)shot.draw(gl,size.width/size.height,17,true);
+      else gl.render(scene,camera);
+      return;
+    }
     const octopus=passenger?.current;
     if(octopus && phase==="descending" && returnTime(journeyManager.skypieaAscentProgress)<0
         && octopus.parent!==shot.ship)shot.ship.add(octopus);

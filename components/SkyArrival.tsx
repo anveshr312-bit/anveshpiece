@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { journeyManager, type SkypieaAscentState } from "./waves/systems/JourneyManager";
 
+import { useGraphicsQuality } from "./waves/systems/GraphicsQuality";
 import { returnTime } from "./waves/systems/SkyReturn";
 
 function advance() {
@@ -14,6 +15,7 @@ function advance() {
 }
 
 export function SkyArrival({ phase, blocked }: { phase: SkypieaAscentState; blocked: boolean }) {
+  const {effectiveReducedMotion}=useGraphicsQuality();
   const crossing="radial-gradient(ellipse at 12% 43%,#f9e9d2,transparent 44%),radial-gradient(ellipse at 64% 58%,#e4ebf2,transparent 37%),radial-gradient(ellipse at 83% 35%,#ffebcc,transparent 42%),linear-gradient(#ffecd7,#a6bed5 50%,#536681) 50% 50% / 100% 260%";
   const mist = useRef<HTMLDivElement>(null);
   const active = phase === "arrival" || phase === "island" || phase === "descending";
@@ -25,18 +27,18 @@ export function SkyArrival({ phase, blocked }: { phase: SkypieaAscentState; bloc
       if(phase!==journeyManager.skypieaAscent)return;
       const cloudTime=returnTime(t);
       const fade = phase === "ascending" ? (t-.82)/.145 :
-        phase === "descending" ? 1-Math.abs(cloudTime)/.52 : 1-t*36;
+        phase === "descending" ? (effectiveReducedMotion ? 1.3-Math.abs(t-.5)*3 : 1-Math.abs(cloudTime)/.52) : 1-t*36;
       const p=Math.min(1,Math.max(0,fade));
       if(mist.current){
         mist.current.style.opacity=String(p*p*(3-2*p));
         if(phase==="arrival" || phase==="ascending")mist.current.style.backgroundPosition="50% "+(phase==="ascending"?50+Math.max(0,1-t)*170:50-Math.min(.08,t)*400)+"%";
-        if(phase==="descending")mist.current.style.backgroundPosition="50% "+(50+cloudTime*82)+"%";
+        if(phase==="descending" && !effectiveReducedMotion)mist.current.style.backgroundPosition="50% "+(50+cloudTime*82)+"%";
       }
       frame=requestAnimationFrame(rise);
     }
     rise();
     return () => cancelAnimationFrame(frame);
-  }, [phase]);
+  }, [phase,effectiveReducedMotion]);
 
   useEffect(() => {
     if (!active || blocked) return;

@@ -293,8 +293,8 @@ export function CameraSystem({
         const sec=returnTime(u);
         const ease=THREE.MathUtils.smoothstep;
         const catchView=ease(sec,0,1.94);
-        const landing=ease(sec,CLEAR+2.92,HANDOFF+.08);
-        const resume=ease(sec,HANDOFF+.06,10.96);
+        const landing=ease(sec,CLEAR+1.13,HANDOFF+.08);
+        const resume=ease(sec,HANDOFF+.56,10.96);
         const lock=1-resume;
         // Orbit onto the wake, never interpolate through the hull to the chase camera.
         const azimuth=anchor.heading+2.08+.15*catchView+.66*landing;
@@ -322,7 +322,7 @@ export function CameraSystem({
           const drop=reducedMotion?1:ease(u,0,.37);
           const cut=reducedMotion?ease(u,.4,.6):ease(u,.415,.595);
           const push=reducedMotion?0:ease(u,.78,1);
-          const ang=anchor.heading+Math.PI+.15+cut*(1.95+push*.62);
+          const ang=anchor.heading+Math.PI+.15+(reducedMotion?0:cut*(1.95+push*.62));
           const dist=77-19*drop-31*cut-9*push;
           _pos.set(anchor.x+Math.sin(ang)*dist,10-7*drop-2.1*cut,anchor.z+Math.cos(ang)*dist);
           _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-.65*cut-4.15*push,anchor.z+Math.cos(anchor.heading)*push*2);
@@ -331,7 +331,7 @@ export function CameraSystem({
           const sec=u*ASCENT_SECONDS;
           const chase=ease(sec,.68,1.5), side=ease(sec,3.1,5.5);
           const coast=ease(sec,5.5,6.8);
-          const angle=anchor.heading+Math.PI+.15+2.57-(reducedMotion?0:1.39*chase-.83*side);
+          const angle=anchor.heading+Math.PI+.15+(reducedMotion?0:2.57-1.39*chase+.83*side);
           const dist=18-2*ease(sec,0,.58)+13*chase-7*side+portraitWeight*9;
           // Critically damped step response. Track the previous position while
           // looking ahead of the camera, then catch the bow on the side pass.
