@@ -91,6 +91,42 @@ export function prepareSkyClouds(){
   relief.needsUpdate=true;
 }
 
+// One draw call for both shoulders of the bow. The crest rolls outwards,
+// falls and dissolves before the trough closes.
+function bowClouds(low:boolean,time:{value:number}){
+  const geo=new T.BufferGeometry();
+  const count=low?48:108;
+  geo.setAttribute("position",new T.BufferAttribute(new Float32Array(count*3),3));
+  const mat=new T.ShaderMaterial({
+    uniforms:{t:time},transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform float t;
+      varying float opacity;
+      void main(){
+        float i=float(gl_VertexID);
+        float side=mod(i,2.)*2.-1.;
+        float age=fract(t*(t<10.?.74:.42)+i*.618034);
+        float seed=fract(i*.35741);
+        float roll=sin(age*3.14159);
+        vec3 p=vec3(side*(.3+.86*age+.24*roll*seed),
+          .085+roll*(.11+.25*seed),1.21-age*(3.5+seed));
+        vec4 mv=modelViewMatrix*vec4(p,1.);
+        gl_Position=projectionMatrix*mv;
+        gl_PointSize=clamp((.25+age*.5)*590./max(.3,-mv.z),1.,112.);
+        opacity=roll*.34;
+      }`,
+    fragmentShader:`
+      varying float opacity;
+      void main(){
+        vec2 p=gl_PointCoord*2.-1.;
+        gl_FragColor=vec4(1.,.93,.82,opacity*(1.-smoothstep(.05,1.,dot(p,p))));
+      }`
+  });
+  const points=new T.Points(geo,mat);
+  points.frustumCulled=false;
+  return points;
+}
+
 function streamSea(low:boolean,time:{value:number}){
   prepareSkyClouds();
   const boat={value:new T.Vector3()};
@@ -104,6 +140,11 @@ function streamSea(low:boolean,time:{value:number}){
     uniform sampler2D relief;
     uniform float t;
     uniform vec3 boat;
+    vec2 flow(){return t>=10.?vec2(.628793,.777573):vec2(0.,1.);}
+    vec2 localHull(vec2 xz){
+      vec2 d=(xz-boat.xy)/boat.z,f=flow();
+      return vec2(dot(d,vec2(f.y,-f.x)),dot(d,f));
+    }
     varying vec2 field;
     varying vec3 world;
     varying float trough;
@@ -115,18 +156,17 @@ function streamSea(low:boolean,time:{value:number}){
       void main(){
         bool wide=t>=10.;
         world=position+vec3(0.,0.,wide?17.:0.);
-        vec2 d=(world.xz-boat.xy)/boat.z;
-        float aft=max(0.,.86-d.y);
-        float edge=abs(d.x)-.59-.115*aft;
-        float wake=smoothstep(-1.8,.25,aft-d.y)*(1.-smoothstep(2.,10.,aft));
-        trough=wake*(.19*exp(-edge*edge*5.)-.24*(1.-smoothstep(-.47,.08,edge)));
-        vec2 travel=wide?vec2(.046,.078)*t:vec2(.05,1.58)*t;
-        field=(world.xz+travel)*.067;
-        field+=.022*sin(field.yx*6.9+vec2(.17,-.09)*t);
-        float a=texture2D(relief,field).r;
-        float b=texture2D(relief,turn*field*2.31).r;
+        vec2 d=localHull(world.xz);
+        float aft=max(0.,1.56-d.y);
+        float curl=sin(4.6*(aft-t*(wide?.84:1.72)));
+        float edge=abs(d.x)-.18-.54*smoothstep(0.,1.55,aft)-.122*aft-.048*curl;
+        float wake=smoothstep(0.,1.1,aft)*(1.-smoothstep(2.,9.,aft));
+        trough=wake*((.23+.042*curl)*exp(-edge*edge*8.)-.19*(1.-smoothstep(-.46,.08,edge)));
+        field=(world.xz+flow()*t*(wide?.61:1.42))*.055;
+        // Sample a filtered mip instead of moving sub-grid detail through vertices.
+        float a=textureLod(relief,field,3.2).r;
         float nearHull=smoothstep(.5,3.5,length(d*vec2(1.,.62)));
-        world.y=.095+(.72*a+.28*b-.53)*mix(.23,wide?.99:.98,nearHull)+trough*boat.z;
+        world.y=.095+(a-.53)*mix(.19,1.04,nearHull)+trough*boat.z;
         if(wide)world.y-=smoothstep(23.,30.,world.z)*1.7;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
@@ -134,12 +174,13 @@ function streamSea(low:boolean,time:{value:number}){
       void main(){
         vec3 a=texture2D(relief,field).rgb;
         vec3 b=texture2D(relief,turn*field*2.31).rgb;
-        vec3 c=texture2D(relief,field*6.43+.12*b.r).rgb;
+        vec3 c=texture2D(relief,(field+flow()*t*(t>=10.?.018:.037))*6.43+.055*b.r).rgb;
         vec3 f=.56*a+.3*b+.14*c;
         float l=.57*f.g+.3*f.r+.22*f.b+.19*trough;
         vec3 col=mix(vec3(.22,.28,.47),vec3(.45,.52,.68),smoothstep(.33,.72,l));
         col=mix(col,vec3(1.,.73,.5),smoothstep(.61,.87,l));
-        vec2 d=(world.xz-boat.xy)/boat.z;
+        col=mix(col,vec3(1.,.96,.89),smoothstep(.035,.27,trough)*(.41+.55*c.g));
+        vec2 d=localHull(world.xz);
         col*=1.-.42*exp(-dot(d*d,vec2(1.6,.39)));
         float dist=distance(world,cameraPosition);
         col=mix(col,vec3(.96,.87,.73),smoothstep(10.,30.,dist));
@@ -282,7 +323,8 @@ function buildScene(source: T.Group, low: boolean) {
   scene.add(ship);
 
   const sea=streamSea(low,time);
-  scene.add(sea.group);
+  const spray=bowClouds(low,time);
+  scene.add(sea.group,spray);
   let land:T.Group|undefined;
   const target=new T.Vector3();
   function draw(gl:T.WebGLRenderer,aspect:number,t:number) {
@@ -348,6 +390,7 @@ function buildScene(source: T.Group, low: boolean) {
       target.y+=(ship.position.y+1.77-target.y)*pull;
       target.z+=(ship.position.z-target.z)*pull;
     }
+    if(!wide){camera.position.y+=bob*.4;target.y+=bob*.24;}
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     title.update(t,camera);
@@ -367,6 +410,9 @@ function buildScene(source: T.Group, low: boolean) {
     key.position.set(wide?-7:6,3,wide?1:5);
     key.intensity=wide?3.48:2.5;
     rim.intensity=wide?.74:2;
+    spray.position.copy(ship.position);
+    spray.rotation.y=ship.rotation.y;
+    spray.scale.copy(ship.scale);
     sea.boat.value.set(ship.position.x,ship.position.z,ship.scale.x);
     // During the fixed hold, draw the static island only once. Sea
     // and the Merry remain live. Re-bake on viewport or camera changes.
@@ -377,14 +423,14 @@ function buildScene(source: T.Group, low: boolean) {
       if(!cached || still.width!==w || still.height!==h){
         still.setSize(w,h);
         const old=gl.getRenderTarget();
-        ship.visible=sea.group.visible=false;
+        ship.visible=spray.visible=sea.group.visible=false;
         try{
           gl.setRenderTarget(still);
           gl.render(scene,camera);
           cached=true;
         }finally{
           gl.setRenderTarget(old);
-          ship.visible=sea.group.visible=true;
+          ship.visible=spray.visible=sea.group.visible=true;
         }
       }
       plate.visible=true;
@@ -407,7 +453,7 @@ function buildScene(source: T.Group, low: boolean) {
     const assets=new Set<T.BufferGeometry|T.Material>();
     scene.traverse(o=>{
       if(o instanceof T.InstancedMesh)o.dispose();
-      if(o instanceof T.Mesh){assets.add(o.geometry);assets.add(o.material);}
+      if(o instanceof T.Mesh || o instanceof T.Points){assets.add(o.geometry);assets.add(o.material);}
     });
     assets.forEach(a=>a.dispose());
   }
