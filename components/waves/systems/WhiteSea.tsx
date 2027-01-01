@@ -116,8 +116,8 @@ function bowClouds(low:boolean,time:{value:number}){
         // Fade near the keel, cloud deck and lens rather than clipping cards.
         float clearHull=smoothstep(.36,.72,abs(p.x));
         float clearDeck=smoothstep(.08,.22,p.y);
-        opacity=roll*.34*clearHull*clearDeck*smoothstep(.55,2.4,-mv.z)
-          *smoothstep(0.,2.35,t);
+        opacity=roll*(.34+.5*smoothstep(.25,.61,t)*(1.-smoothstep(.61,1.65,t)))*clearHull*clearDeck*smoothstep(.55,2.4,-mv.z)
+          *max(smoothstep(0.,2.35,t),smoothstep(.32,.61,t)*(1.-smoothstep(.61,1.65,t)));
       }`,
     fragmentShader:`
       varying float opacity;
@@ -342,9 +342,11 @@ function buildScene(source: T.Group, low: boolean) {
 
 
     const u=smooth(t,10,16.8);
+    const settle=1-smooth(t,.27,1.84);
     const bob=Math.sin(t*2)*.06;
-    ship.position.y=(wide?.032:.034)+bob*.66;
-    ship.rotation.set(.032*Math.sin(t*1.7),0,.038*Math.sin(t*1.3));
+    const plunge=settle*(.65*Math.cos(5*t)*Math.exp(-1.9*t));
+    ship.position.y=(wide?.032:.034)+bob*.66+plunge;
+    ship.rotation.set(-.17*settle+.032*Math.sin(t*1.7),0,.038*Math.sin(t*1.3));
     ship.visible=true;
     fabricTone.forEach((original,material)=>{
       material.color.copy(original);
@@ -398,7 +400,8 @@ function buildScene(source: T.Group, low: boolean) {
       camera.fov=fov;
     };
     if(t<2.25){
-      set(1.04+t*.21,2.87+.076*t,.94-t*.34,0,3.19+bob-.084*t,.405,32+portrait*11);
+      if(t<1.24)set(5.2,1.7,-4.2,0,1.5+plunge,0,37+portrait*20);
+      else set(1.04+t*.21,2.87+.076*t,.94-t*.34,0,3.19+bob-.084*t,.405,32+portrait*11);
     }else if(t<6){
       const a=(t-2.25)/3.75;
       set(8.6-a*1.2,1.31+.48*a,2.5+2.4*a,0,1.77,1.25-a*.64,38+portrait*18);
@@ -491,7 +494,7 @@ function buildScene(source: T.Group, low: boolean) {
     });
     assets.forEach(a=>a.dispose());
   }
-  return {draw,dispose,ship,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(spray,camera,scene).catch(()=>{})};
+  return {draw,dispose,ship,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(scene,camera).catch(()=>{})};
 }
 
 // Take over just the final render pass. The original world, GL context and cached GLB stay mounted.
@@ -500,8 +503,9 @@ export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:bool
   const shot=useMemo(()=>buildScene(source,["low","lite"].includes(graphicsQuality.resolvedTier)),[source]);
   const glContext=useThree(state=>state.gl);
   useEffect(()=>{void preloadSkyIsland();void shot.warm(glContext);return ()=>shot.dispose();},[shot,glContext]);
-  useFrame(({gl,size},delta)=>{
+  useFrame(({gl,size,scene,camera},delta)=>{
     const phase=journeyManager.skypieaAscent;
+    if(phase==="ascending"){gl.render(scene,camera);return;}
     const octopus=passenger?.current;
     if(octopus && phase==="descending" && returnTime(journeyManager.skypieaAscentProgress)<0
         && octopus.parent!==shot.ship)shot.ship.add(octopus);

@@ -49,14 +49,22 @@ function patchMaritimeWaterShader(water: Water) {
     console.warn("Water vertex shader changed. Using stock Water.");
     return;
   }
+  mat.uniforms.uStream = {value:new THREE.Vector3(0,0,-1)};
   mat.uniforms.uSeaTime = { value: 0 };
-  mat.vertexShader = swellGLSL + vertex
+  mat.vertexShader = "uniform vec3 uStream;\n"+swellGLSL + vertex
     .replace("mirrorCoord = modelMatrix * vec4( position, 1.0 );", `
       mirrorCoord = modelMatrix * vec4( position, 1.0 );
       vec2 origin = mirrorCoord.xz;
       vec3 shift = vec3(0.);
       vec2 slope = vec2(0.);
       applySwell(origin, shift, slope);
+      if(uStream.z>=0.){
+        float r=length(origin-uStream.xy);
+        float calm=smoothstep(0.,.1,uStream.z)*(1.-smoothstep(.29,.4,uStream.z))*(1.-smoothstep(18.,48.,r));
+        shift*=1.-calm;
+        slope*=1.-calm;
+        shift.y+=calm*(-1.65*exp(-.0025*r*r)+smoothstep(.13,.28,uStream.z)*1.2*exp(-.033*(r-13.)*(r-13.)));
+      }
       mirrorCoord.xyz += shift;
       vSlope = slope;
       vHeight = shift.y;`)
@@ -71,6 +79,7 @@ varying float vHeight;
 uniform vec3 uHorizon;
 uniform float uSunset;
 uniform float uStorm;
+uniform vec3 uStream;
 uniform float uAirborne;
 uniform float uLanding;
 uniform float uLightning;
@@ -254,6 +263,17 @@ uniform float uShipActive;`
     albedo += mix(vec3(1.,.94,.80), vec3(1.,.62,.21), uSunset)
       * path * mix(0.32, 1.0, uSunset) * (1. - uStorm) * (.08 + 1.35 * sparks);
     albedo += vec3(0.18, 0.24, 0.34) * uLightning * fresnel * 1.4;
+    if(uStream.z>=0.){
+      vec2 q=seaUV-uStream.xy;
+      float r=length(q),a=atan(q.y,q.x);
+      float calm=smoothstep(0.,.11,uStream.z)*(1.-smoothstep(.34,.44,uStream.z));
+      albedo=mix(albedo,vec3(.004,.019,.042),.86*calm*(1.-smoothstep(16.,45.,r)));
+      float swirl=smoothstep(.13,.255,uStream.z)*(1.-smoothstep(.46,.65,uStream.z));
+      float curl=sin(a*6.+r*1.36+uStream.z*110.+sin(a*9.+r*.31)+fleck*5.);
+      float foam=exp(-.14*pow(abs(r-13.-curl*1.35),2.));
+      float spiral=smoothstep(.52,.99,curl+fleck)*smoothstep(3.,9.,r)*(1.-smoothstep(13.,23.,r));
+      albedo=mix(albedo,foamWhite,swirl*min(.94,foam*.66+spiral*.57));
+    }
     // Refract the eye ray at the surface and solve the underwater sphere intersection.
     if (length(seaUV-uReef)<170.) {
       vec3 ray = refract(-eyeDirection,normalize(vec3(surfaceNormal.x*.24,1.,surfaceNormal.z*.24)),.75);
@@ -375,7 +395,6 @@ export function OceanSystem({
   tier?: ResolvedQualityTier;
   mirrorEveryNFrames?: number;
 }) {
-  const { scene } = useThree();
   const portrait = useThree(state=>state.size.height>state.size.width);
   const groupRef = useRef<THREE.Group>(null);
   const waterRef = useRef<Water | null>(null);
@@ -552,6 +571,8 @@ export function OceanSystem({
         mat.uniforms.uCoast.value.copy(coast);
       }
     }
+    const anchor=journeyManager.skypieaAnchor;
+    mat.uniforms.uStream?.value.set(anchor.x,anchor.z,journeyManager.skypieaAscent==="ascending"?journeyManager.skypieaAscentProgress:-1);
     if (mat.uniforms.uShipPos?.value) {
       mat.uniforms.uShipPos.value.set(
         journeyManager.shipPosition.x,

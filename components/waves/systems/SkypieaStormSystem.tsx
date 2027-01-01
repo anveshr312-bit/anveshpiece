@@ -88,7 +88,7 @@ const GEYSER_VERT = `
     float flow=uv.y*uHeight*.093-uTime*6.;
     float twist=sin(flow+angle*4.)+.54*sin(angle*11.-flow*1.9)+.27*sin(angle*21.+flow*2.1);
     float lip=smoothstep(.84,1.,uv.y);
-    p.y+=lip*twist*min(1.35,128./max(uHeight,1.));
+    p.y+=lip*twist*min(.88,66./max(uHeight,1.));
     p.xz+=vec2(sin(flow*.44),cos(flow*.57))*sin(uv.y*3.14159)*2.4;
     float flare = 1.0 + 0.13 * twist + lip*.26 + 0.55 * pow(1.0 - uv.y, 2.5);
     p.x *= flare * mix(0.55, 1.0, uSurge);
@@ -146,6 +146,15 @@ const GEYSER_FRAG = `
     float verticalFade=.97*(1.-smoothstep(.94,1.08,edge));
     float alpha=clamp((.8+.23*filaments+.17*fres)*verticalFade*uOpacity,0.,1.);
     alpha*=smoothstep(.025,.32,vUv.y+.13*grain);
+    #ifdef CORE
+      col=mix(crest,mid,.18+.2*grain);
+      alpha=uOpacity*smoothstep(.01,.12,vUv.y);
+    #endif
+    #ifdef SHEETS
+      float falling=foamNoise(vec2(u*11.+sin(vUv.y*9.),vUv.y*9.+uTime*5.));
+      alpha*=smoothstep(.4,.79,falling+grain*.44)*.71;
+      col=mix(mid,crest,falling);
+    #endif
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -478,7 +487,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     sprayMaterial.opacity=.64;
 
     const SWAP_DUR=2.76;
-    const ASCENT_DUR=4.8;
+    const ASCENT_DUR=reduced?1.9:7.6;
     if(t<SWAP_DUR){
       // Sunny publishes its pose at priority -1 with the preceding progress.
       // Read the same value here so exactly one hull is visible on every frame.
@@ -516,58 +525,61 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     journeyManager.skypieaAscentProgress = au;
     curtain.visible=false;
 
-    // Dramatic accelerating vertical surge (0 -> 270 world units)
-    // The pressure pulse accelerates hard, then the crest coasts into mist.
-    const ease = au*au*(2.15-1.15*au);
-    const shipY = -3 + sea.height - .12 + ease * 270;
-    if(t-dt<SWAP_DUR+2.1 && t>=SWAP_DUR+2.1)audioManager.playSfx("stream-spray");
-    const pitchUp = -THREE.MathUtils.smoothstep(au, 0.02, 0.35) * 0.68
-      + Math.sin(au * Math.PI * 3.0) * 0.06;
-    const roll = Math.sin(au * Math.PI * 4.5) * 0.11;
-
+    // First second stills the water. The shaft then breaks the vortex.
+    const smooth=THREE.MathUtils.smoothstep;
+    const calm=smooth(au,0,.1)*(1-smooth(au,.29,.4));
+    const climb=Math.max(0,(au-.31)/.69);
+    const height=270*climb*climb*(2.35-1.35*climb);
+    const shipY=-3.12+sea.height*(1-calm)-1.65*calm+height;
+    if(t-dt<SWAP_DUR+.31*ASCENT_DUR && t>=SWAP_DUR+.31*ASCENT_DUR)audioManager.playSfx("stream-spray");
+    const pitchUp=-smooth(au,.31,.45)*.97+.39*smooth(au,.73,.97);
+    const roll=Math.sin(au*19)*.075*smooth(au,.17,.33);
     g.visible = true;
-    g.position.set(anchor.x, shipY, anchor.z);
+    const edgeAngle=anchor.heading+Math.PI+.15+2.57-1.37+.62*smooth(au,.49,.86);
+    const edge=5.65*smooth(au,.31,.52);
+    g.position.set(anchor.x+Math.sin(edgeAngle)*edge,shipY+1.24*smooth(au,.31,.47),anchor.z+Math.cos(edgeAngle)*edge);
     g.rotation.set(pitchUp, anchor.heading + Math.sin(au * Math.PI * 1.6) * 0.22, roll,"YXZ");
     g.scale.setScalar(MERRY_SCALE);
     journeyManager.skypieaMerryY = shipY;
 
     // Towering churning water column (Knock Up Stream)
-    const surge = THREE.MathUtils.smoothstep(au, 0.0, 0.16);
+    const surge = smooth(au,.31,.4);
     geyserUniforms.uTime.value = t;
     geyserUniforms.uSurge.value = surge;
     geyserUniforms.uOpacity.value = Math.min(1, surge * 1.15);
-    const colHeight = Math.max(.2,shipY+10.25);
+    const colHeight = Math.max(.2,shipY+9.55);
     geyserUniforms.uHeight.value=colHeight;
-    geyser.visible = true;
+    geyser.visible = surge>0;
     geyser.position.set(anchor.x, colHeight * 0.5 - 10, anchor.z);
-    geyser.scale.set(1, colHeight / 100, 1);
+    geyser.scale.set(.67, colHeight / 100, .67);
 
     // Wide churning eruption ring at ocean surface
-    boil.visible = true;
+    boil.visible = au>.21;
     boil.position.set(anchor.x, -2.55+sea.height, anchor.z);
     boil.scale.setScalar(24 + surge * 39 + Math.sin(t * 7.5) * 4);
     boil.rotation.z = t * 1.4;
-    (boil.material as THREE.MeshBasicMaterial).opacity = 0.34 * (1 - THREE.MathUtils.smoothstep(au, 0.72, 1.0));
+    (boil.material as THREE.MeshBasicMaterial).opacity = smooth(au,.21,.32)*.36 * (1 - THREE.MathUtils.smoothstep(au, 0.72, 1.0));
 
     // Ballistic spray breaks over the lip while entrained foam races up the shaft.
-    sprayPts.visible = au < .99;
-    sprayMaterial.opacity=.58*surge;
+    sprayPts.visible = au>.18 && au < .99;
+    sprayMaterial.size=1.45+1.35*surge;
+    sprayMaterial.opacity=.6*smooth(au,.18,.32);
     const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
     spraySeeds.forEach((sd,i)=>{
       const life=(sd.phase+t*(.59+sd.speed*.57))%1;
-      const lip=i%3!==0;
-      const a=sd.angle+life*(lip ? .36 : 1.45)+t*.34;
-      const r=lip ? 7+life*(7+sd.radius*.29) : 11+10*(1-life)+Math.sin(a*5+t)*2;
-      const y=lip ? shipY+life*(15+sd.radius*.32)-life*life*41 : -10+life*colHeight;
-      attr.setXYZ(i,anchor.x+Math.cos(a)*r*surge,y,anchor.z+Math.sin(a)*r*surge);
+      const base=i%4===0 || au<.32;
+      const a=sd.angle+life*.76+t*.49;
+      const r=base?11+life*(4+sd.radius*.18):6+life*(7+sd.radius*.17);
+      const y=base?-3+life*(1-life)*(3+surge*48):shipY+life*(6+sd.radius*.13)-life*life*69;
+      attr.setXYZ(i,anchor.x+Math.cos(a)*r,y,anchor.z+Math.sin(a)*r);
     });
     attr.needsUpdate=true;
   });
 
   return (
     <>
-      {(phase === "arrival" || phase === "island" || phase === "descending") && <WhiteSea passenger={passenger} source={scene} reduced={reduced} />}
-      {(phase === "arrival" || phase === "island" || phase === "descending") && !reduced && (
+      {(phase === "ascending" || phase === "arrival" || phase === "island" || phase === "descending") && <WhiteSea passenger={passenger} source={scene} reduced={reduced} />}
+      {(phase === "island" || phase === "descending") && !reduced && (
         <React.Suspense fallback={<PendingOctopus />}><BalloonOctopus merry={groupRef} passenger={passenger} /></React.Suspense>
       )}
       <group ref={groupRef} visible={false}>
@@ -592,9 +604,19 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
           vertexShader={GEYSER_VERT}
           fragmentShader={GEYSER_FRAG}
         />
+        <mesh renderOrder={-2}>
+          <cylinderGeometry args={[7,14,100,40,46,true]}/>
+          <shaderMaterial transparent depthWrite={false} uniforms={geyserUniforms} defines={{CORE:1}}
+            vertexShader={GEYSER_VERT} fragmentShader={GEYSER_FRAG}/>
+        </mesh>
+        <mesh renderOrder={2}>
+          <cylinderGeometry args={[12,21,100,52,56,true]}/>
+          <shaderMaterial transparent depthWrite={false} uniforms={geyserUniforms} defines={{SHEETS:1}}
+            vertexShader={GEYSER_VERT} fragmentShader={GEYSER_FRAG}/>
+        </mesh>
       </mesh>
 
-      {/* Soft Boiling Ocean Base Ring */}
+      {/* Boiling ocean base */}
       <mesh ref={boilRef} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
         <planeGeometry args={[2.2, 2.2]} />
         <meshBasicMaterial map={mistTex} color="#d8f4ff" transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} />

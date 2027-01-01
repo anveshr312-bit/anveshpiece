@@ -1,6 +1,6 @@
 "use client";
 
-import React, { MutableRefObject, useRef, useMemo } from "react";
+import { MutableRefObject, useRef, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { returnTime, TOUCHDOWN, HANDOFF, CLEAR } from "./SkyReturn";
@@ -326,17 +326,17 @@ export function CameraSystem({
           _pos.set(anchor.x+Math.sin(ang)*dist,10-7*drop-2.1*cut,anchor.z+Math.cos(ang)*dist);
           _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-4.8*cut,anchor.z+Math.cos(anchor.heading)*push*2);
         } else {
-          const ang = anchor.heading + 1.50 + u * 1.15;
-          // Pull camera cleanly outside the flared Knock Up Stream base so the full geyser + Going Merry frame dramatically
-          const dist = 81 + 68 * THREE.MathUtils.smoothstep(u,0,.57) - 29 * THREE.MathUtils.smoothstep(u,.62,1);
-          const my = journeyManager.skypieaMerryY;
-          const shake = reducedMotion ? 0 : Math.sin(state.clock.elapsedTime * 26.0) * 0.7 * (1 - u * 0.6);
-          _pos.set(
-            anchor.x + Math.sin(ang) * dist + shake,
-            20 + my * (.72+.19*THREE.MathUtils.smoothstep(u,.66,1)),
-            anchor.z + Math.cos(ang) * dist + shake
-          );
-          _lookAt.set(anchor.x, my + 7.5 - Math.sin(u*Math.PI)*14, anchor.z);
+          const ease=THREE.MathUtils.smoothstep;
+          const pull=ease(u,.015,.29),rise=ease(u,.3,.5),side=ease(u,.49,.86);
+          const ang=anchor.heading+Math.PI+.15+2.57-pull*1.37+side*.62;
+          const dist=18+pull*29+rise*10-side*23;
+          const my=journeyManager.skypieaMerryY;
+          const shake=reducedMotion?0:Math.sin(state.clock.elapsedTime*29)*.42*ease(u,.15,.31)*(1-ease(u,.34,.55));
+          const y=THREE.MathUtils.lerp(.9,my+25,pull)-rise*39+side*16;
+          _pos.set(anchor.x+Math.sin(ang)*dist+shake,y,anchor.z+Math.cos(ang)*dist-shake);
+          _lookAt.set(anchor.x+2*(1-pull)*Math.sin(anchor.heading),
+            THREE.MathUtils.lerp(.2,my+1.6,pull)-rise*5+side*6+shake,
+            anchor.z+2*(1-pull)*Math.cos(anchor.heading));
         }
       }
 
