@@ -2,7 +2,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { skyCloth } from "./SkyCloth";
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as T from "three";
 import { journeyManager } from "./JourneyManager";
 import { returnTime, CLOUD_EXIT } from "./SkyReturn";
@@ -113,7 +113,11 @@ function bowClouds(low:boolean,time:{value:number}){
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp((.25+age*.5)*590./max(.3,-mv.z),1.,112.);
-        opacity=roll*.34;
+        // Fade near the keel, cloud deck and lens rather than clipping cards.
+        float clearHull=smoothstep(.36,.72,abs(p.x));
+        float clearDeck=smoothstep(.08,.22,p.y);
+        opacity=roll*.34*clearHull*clearDeck*smoothstep(.55,2.4,-mv.z)
+          *smoothstep(0.,2.35,t);
       }`,
     fragmentShader:`
       varying float opacity;
@@ -184,6 +188,8 @@ function streamSea(low:boolean,time:{value:number}){
         col*=1.-.42*exp(-dot(d*d,vec2(1.6,.39)));
         float dist=distance(world,cameraPosition);
         col=mix(col,vec3(.96,.87,.73),smoothstep(10.,30.,dist));
+        float fog=smoothstep(10.,12.5,t)*smoothstep(19.,24.,world.z);
+        col=mix(col,vec3(.83,.84,.86),fog*.65);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
       }`
@@ -322,6 +328,7 @@ function buildScene(source: T.Group, low: boolean) {
   });
   scene.add(ship);
 
+  const mistMaterials:T.Material[]=[];
   const sea=streamSea(low,time);
   const spray=bowClouds(low,time);
   scene.add(sea.group,spray);
@@ -355,6 +362,32 @@ function buildScene(source: T.Group, low: boolean) {
       land.rotation.y=Math.PI;
       land.scale.setScalar(.122);
       land.position.set(0,.06,30);
+      // Shade low mist at the actual surface depth. No translucent cards
+      // can cross a roof, and the original texture maps remain shared.
+      land.traverse(mesh=>{
+        if(!(mesh instanceof T.Mesh))return;
+        const shade=(original:T.Material)=>{
+          const mat=original.clone();
+          mistMaterials.push(mat);
+          mat.onBeforeCompile=shader=>{
+            shader.uniforms.skyTime=time;
+            shader.vertexShader="varying vec3 mistWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",`
+              #include <project_vertex>
+              mistWorld=(modelMatrix*vec4(transformed,1.)).xyz;
+            `);
+            shader.fragmentShader="varying vec3 mistWorld;uniform float skyTime;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+              float foot=.72+.09*sin(2.*mistWorld.x)+.06*sin(3.1*mistWorld.z);
+              float veil=(1.-smoothstep(.05,foot,mistWorld.y))
+                *smoothstep(2.,8.,distance(cameraPosition,mistWorld))
+                *smoothstep(10.,12.5,skyTime);
+              outgoingLight=mix(outgoingLight,vec3(.83,.84,.86),veil*.86);
+              #include <opaque_fragment>
+            `);
+          };
+          return mat;
+        };
+        mesh.material=Array.isArray(mesh.material)?mesh.material.map(shade):shade(mesh.material);
+      });
       scene.add(land);
       void gl.compileAsync(land,camera,scene).catch(()=>{ /* compile on first draw */ });
     }
@@ -449,6 +482,7 @@ function buildScene(source: T.Group, low: boolean) {
     title.mesh.material.map?.dispose();
     land?.removeFromParent();
     scene.remove(ship);
+    mistMaterials.forEach(m=>m.dispose());
     cloth.forEach(m=>m.dispose());
     const assets=new Set<T.BufferGeometry|T.Material>();
     scene.traverse(o=>{
@@ -457,14 +491,15 @@ function buildScene(source: T.Group, low: boolean) {
     });
     assets.forEach(a=>a.dispose());
   }
-  return {draw,dispose,ship};
+  return {draw,dispose,ship,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(spray,camera,scene).catch(()=>{})};
 }
 
 // Take over just the final render pass. The original world, GL context and cached GLB stay mounted.
 export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:boolean;passenger?:{current:T.Group|null}}){
   const elapsed=useRef(0);
   const shot=useMemo(()=>buildScene(source,["low","lite"].includes(graphicsQuality.resolvedTier)),[source]);
-  useEffect(()=>{void preloadSkyIsland();return ()=>shot.dispose();},[shot]);
+  const glContext=useThree(state=>state.gl);
+  useEffect(()=>{void preloadSkyIsland();void shot.warm(glContext);return ()=>shot.dispose();},[shot,glContext]);
   useFrame(({gl,size},delta)=>{
     const phase=journeyManager.skypieaAscent;
     const octopus=passenger?.current;
