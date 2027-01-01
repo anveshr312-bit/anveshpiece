@@ -5,18 +5,24 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { daylight } from "./EnvironmentController";
-import { WhiteSea, preloadSkyIsland } from "./WhiteSea";
+import { WhiteSea, preloadSkyIsland, prepareSkyClouds } from "./WhiteSea";
 import { journeyManager, useSkypieaAscent } from "./JourneyManager";
+import { BalloonOctopus, preloadOctopus } from "./BalloonOctopus";
+import { audioManager } from "@/lib/audio/AudioManager";
+import { DROP_SECONDS, returnTime, TOUCHDOWN, HANDOFF } from "./SkyReturn";
 import { sampleSea } from "./Swell";
 
 export const GOING_MERRY_GLB_PATH = "/models/going_merry.glb";
 
-// Going Merry raw length is 3.39 (+Z bow, min.y=-0.10). Scale to ~18.0 world units (~0.86× Sunny).
-const MERRY_SCALE = 18.0 / 3.39;
-const MERRY_Y_OFFSET = 0.10 * MERRY_SCALE;
+// Sunny length 5979.14 * .004, Merry length 3.386. Keep the existing
+// descent rig in its authored units so the octopus sockets stay aligned.
+const MERRY_SCALE=23.91656/3/3.386;
+const RETURN_SCALE=18/3.39;
 
 const RAIN_COUNT = 900;
-const SPRAY_COUNT = 160;
+const SPRAY_COUNT = 440;
+const cues = [[-1.88,"sky-fill"],[-.78,"sky-catch"],[-.55,"sky-fall"],
+  [1.42,"sky-catch"],[TOUCHDOWN,"sky-splash"]] as const;
 
 function makeSoftMistTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
@@ -35,46 +41,38 @@ function makeSoftMistTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-const AURA_VERT = `
-  varying vec3 vN;
-  varying vec3 vV;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vV = normalize(-mv.xyz);
-    vN = normalize(normalMatrix * normal);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
+// WhiteSea owns the render loop until cloud exit. Keep the sea moving on slow GLB loads.
+function PendingOctopus(){
+  useFrame(({gl,scene,camera})=>{
+    if(journeyManager.skypieaAscent==="descending" && returnTime(journeyManager.skypieaAscentProgress)>=0)gl.render(scene,camera);
+  },1);
+  return null;
+}
 
-const AURA_FRAG = `
-  varying vec3 vN;
-  varying vec3 vV;
-  uniform float uOpacity;
-  void main() {
-    // Pure soft radial glow that fades smoothly to 0 at silhouette edge (zero hard ring)
-    float ndv = max(0.0, dot(normalize(vN), normalize(vV)));
-    float core = pow(ndv, 3.6);
-    float inner = pow(ndv, 1.8) * smoothstep(0.0, 0.55, ndv);
-    vec3 col = mix(vec3(0.42, 0.90, 1.0), vec3(1.0, 0.92, 0.65), core);
-    float alpha = (core * 0.58 + inner * 0.16) * uOpacity;
-    gl_FragColor = vec4(col, alpha);
+// The crest crosses the lens before the hidden cut. Coverage stays at
+// one throughout the cut even at the maximum permitted frame delta.
+const BREAKER=`
+  varying vec2 v;
+  uniform float sec;
+  uniform bool reduced;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(41.2,77.6)))*4384.3);}
+  float noise(vec2 p){
+    vec2 a=floor(p),b=fract(p);b=b*b*(3.-2.*b);
+    return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.),b.x),b.y);
   }
-`;
-
-const RING_FRAG = `
-  varying vec2 vUv;
-  uniform float uOpacity;
-  uniform float uTime;
-  void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    float ang = atan(p.y, p.x);
-    float band = exp(-pow((r - 0.72) / 0.14, 2.0));
-    float shimmer = 0.65 + 0.35 * sin(ang * 10.0 - uTime * 8.0);
-    vec3 col = mix(vec3(0.32, 0.88, 1.0), vec3(1.0, 0.92, 0.65), shimmer * 0.55);
-    gl_FragColor = vec4(col, band * shimmer * uOpacity);
-  }
-`;
+  void main(){
+    if(sec<.42)discard;
+    float lift=smoothstep(.46,1.09,sec)*(1.-smoothstep(1.58,2.18,sec));
+    if(reduced){gl_FragColor=vec4(.04,.11,.17,smoothstep(.85,1.23,sec)*(1.-smoothstep(1.53,1.94,sec)));return;}
+    vec2 p=vec2(v.x*8.,v.y*4.-sec*4.7);
+    float n=.56*noise(p)+.28*noise(p*2.7)+.16*noise(p*7.3);
+    float crest=-.31+1.68*lift+.15*sin(6.*v.x+sec*5.)+.34*(n-.5);
+    float d=crest-v.y;
+    float curl=sin(17.*d+6.*n+sec*8.);
+    float foam=smoothstep(.55,.91,n+.17*(noise(p*27.)-.5)+.12*(noise(p*63.)-.5)+.16*curl+.55*exp(-max(0.,d)*6.));
+    vec3 c=mix(vec3(.012,.059,.105),vec3(.08,.4,.47),n*exp(-max(0.,d)*.75));
+    gl_FragColor=vec4(mix(c,vec3(.67,.83,.86),foam*.84),smoothstep(-.055,.012,d));
+  }`;
 
 const GEYSER_VERT = `
   varying vec2 vUv;
@@ -82,11 +80,17 @@ const GEYSER_VERT = `
   varying vec3 vViewPos;
   uniform float uTime;
   uniform float uSurge;
+  uniform float uHeight;
   void main() {
     vUv = uv;
     vec3 p = position;
-    float twist = sin(p.y * 0.05 - uTime * 10.0 + atan(p.z, p.x) * 4.0);
-    float flare = 1.0 + 0.11 * twist + 0.55 * pow(1.0 - uv.y, 2.5);
+    float angle=atan(p.z,p.x);
+    float flow=uv.y*uHeight*.093-uTime*6.;
+    float twist=sin(flow+angle*4.)+.54*sin(angle*11.-flow*1.9)+.27*sin(angle*21.+flow*2.1);
+    float lip=smoothstep(.84,1.,uv.y);
+    p.y+=lip*twist*min(1.35,128./max(uHeight,1.));
+    p.xz+=vec2(sin(flow*.44),cos(flow*.57))*sin(uv.y*3.14159)*2.4;
+    float flare = 1.0 + 0.13 * twist + lip*.26 + 0.55 * pow(1.0 - uv.y, 2.5);
     p.x *= flare * mix(0.55, 1.0, uSurge);
     p.z *= flare * mix(0.55, 1.0, uSurge);
     vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
@@ -97,6 +101,17 @@ const GEYSER_VERT = `
 `;
 
 const GEYSER_FRAG = `
+  float hashFlow(vec2 p){
+    vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  float foamNoise(vec2 p){
+    vec2 i=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hashFlow(i),hashFlow(i+vec2(1,0)),f.x),
+      mix(hashFlow(i+vec2(0,1)),hashFlow(i+vec2(1,1)),f.x),f.y);
+  }
   varying vec2 vUv;
   varying vec3 vNormal;
   varying vec3 vViewPos;
@@ -107,9 +122,9 @@ const GEYSER_FRAG = `
     vec3 V = normalize(vViewPos);
     float fres = pow(1.0 - abs(dot(N, V)), 1.5);
 
-    // Fine vertical rushing water filaments & churning foam (no flat horizontal bands)
+    // Two advection speeds break up the foam front.
     float u = vUv.x * 6.283185;
-    float v = vUv.y * 14.0 - uTime * 11.5;
+    float v = vUv.y * 17.0 - uTime * 9.5;
     float rib1 = sin(u * 14.0 + sin(v * 0.6 + u * 3.0) * 1.8);
     float rib2 = sin(u * 27.0 - v * 0.8 + sin(v * 1.2) * 0.9);
     float rush = sin(v * 1.9 + rib1 * 1.3) * 0.5 + 0.5;
@@ -121,8 +136,16 @@ const GEYSER_FRAG = `
     vec3 col = mix(deep, mid, clamp(fres * 0.75 + rush * 0.35, 0.0, 1.0));
     col = mix(col, crest, clamp(filaments * 0.88 + fres * 0.32, 0.0, 1.0));
 
-    float verticalFade = smoothstep(0.0, 0.06, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
-    float alpha = clamp((0.46 + 0.48 * filaments + 0.24 * fres) * verticalFade * uOpacity, 0.0, 0.90);
+    float grain=foamNoise(vec2(32.*u+rib1*1.4,v*2.3))+
+      .63*foamNoise(vec2(u*91.+rib2*3.,v*4.7+uTime))-.81;
+    float spray=smoothstep(.03,.57,grain+.28*filaments);
+    col=mix(col*vec3(.68,.84,.93),crest,spray*.64);
+    float froth=grain*.12+sin(u*23.+v)*.02;
+    float edge=vUv.y+froth;
+    col=mix(col,crest,smoothstep(.78,1.,edge)*.94+.05*filaments);
+    float verticalFade=.97*(1.-smoothstep(.94,1.08,edge));
+    float alpha=clamp((.8+.23*filaments+.17*fres)*verticalFade*uOpacity,0.,1.);
+    alpha*=smoothstep(.025,.32,vUv.y+.13*grain);
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -161,8 +184,7 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
 
   useEffect(() => {
     return () => {
-      geo.dispose();
-      matRef.current?.dispose();
+      geo.dispose(); // R3F owns the declarative rain material.
     };
   }, [geo]);
 
@@ -176,6 +198,9 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
     if (!active) return;
 
     const dt = Math.min(delta, 0.08) * (reducedMotion ? 0.35 : 1);
+    const descending=journeyManager.skypieaAscent==="descending";
+    const fallTime=returnTime(journeyManager.skypieaAscentProgress);
+    const fallSpeed=descending ? Math.max(0,1-Math.abs(fallTime-1.36)/1.18) : 0;
     mesh.position.set(camera.position.x, camera.position.y - 10, camera.position.z);
     mat.opacity = Math.min(0.46, storm * 0.46) + daylight.lightning.value * 0.22;
 
@@ -183,9 +208,10 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
     const arr = attr.array as Float32Array;
     for (let i = 0; i < RAIN_COUNT; i++) {
       let x = seeds[i * 4];
-      let y = seeds[i * 4 + 1] - seeds[i * 4 + 3] * dt;
+      let y = seeds[i * 4 + 1] - (seeds[i * 4 + 3]-fallSpeed*66) * dt;
       let z = seeds[i * 4 + 2];
       x -= 14 * dt;
+      if(y>111)y=-35;
       if (y < -35) {
         y = 85 + Math.random() * 25;
         x = (Math.random() - 0.5) * 190;
@@ -199,7 +225,7 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
       arr[o + 1] = y;
       arr[o + 2] = z;
       arr[o + 3] = x - 0.8;
-      arr[o + 4] = y - 4.8;
+      arr[o + 4] = y - (2.3+(i%7)*.48)*(1-1.75*fallSpeed);
       arr[o + 5] = z - 0.3;
     }
     attr.needsUpdate = true;
@@ -218,48 +244,38 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-// Eight gathered panels open above the mast. The lines remain attached
-// to the gunwales as the canopy fills and the ship rocks underneath it.
-function ReturnCanopy(){
-  const lines=useMemo(()=>Array.from({length:8},(_,i)=>{
-    const angle=i*Math.PI/4;
-    const point=(r:number,y:number)=>new THREE.Vector3(Math.cos(angle)*r,y,Math.sin(angle)*r+.2);
-    return new THREE.CatmullRomCurve3([point(2.18,4.12),point(2.12,3.55),point(1.45,2.55),point(.69,.65)]);
-  }),[]);
-  return (
-    <group>
-      {lines.map((curve,i)=>(
-        <group key={i}>
-          <mesh position={[0,4.1,.2]} scale={[1,.84,1]}>
-            <sphereGeometry args={[2.2,12,16,i*Math.PI/4,Math.PI/4,0,Math.PI/2]} />
-            <meshStandardMaterial color={i%2?"#fb6944":"#ffb260"} emissive="#cc451a" emissiveIntensity={.38} side={THREE.DoubleSide} />
-          </mesh>
-          <mesh>
-            <tubeGeometry args={[curve,22,.035,6,false]} />
-            <meshStandardMaterial color="#ff9951" emissive="#c05a22" emissiveIntensity={.4} />
-          </mesh>
-        </group>
-      ))}
-      <mesh position={[0,4.11,.2]} rotation={[Math.PI/2,0,0]}>
-        <torusGeometry args={[2.18,.065,8,56]} />
-        <meshStandardMaterial color="#fff2cc" />
-      </mesh>
-    </group>
-  );
-}
-
 function GoingMerryActor({ reduced }: { reduced: boolean }) {
   const phase = useSkypieaAscent();
-  useEffect(() => { preloadSkyIsland(); }, []);
+  useEffect(()=>{
+    if(phase==="ascending")void preloadSkyIsland();
+    if(phase==="ascending")prepareSkyClouds();
+    if(!reduced && (phase==="ascending" || phase==="arrival"))preloadOctopus();
+  },[phase,reduced]);
   const { scene } = useGLTF(GOING_MERRY_GLB_PATH, "/draco/");
   const groupRef = useRef<THREE.Group>(null);
-  const canopyRef = useRef<THREE.Group>(null);
-  const magicRef = useRef<THREE.Group>(null);
-  const ringRef = useRef<THREE.Mesh>(null);
-  const haloRef = useRef<THREE.Mesh>(null);
+  const passenger=useRef<THREE.Group|null>(null);
+  const breakerRef=useRef<THREE.Mesh>(null);
+  const breaker=useMemo(()=>({value:0}),[]);
+  const reveal=useMemo(()=>({value:new THREE.Vector2(1,0)}),[]);
+  const waveUniforms=useMemo(()=>({sec:breaker,reduced:{value:reduced}}),[breaker,reduced]);
   const geyserRef = useRef<THREE.Mesh>(null);
   const boilRef = useRef<THREE.Mesh>(null);
 
+  const sprayMap=useMemo(()=>{
+    const tex=makeSoftMistTexture();
+    const canvas=tex.image as HTMLCanvasElement;
+    const ctx=canvas.getContext("2d")!;
+    ctx.clearRect(0,0,128,128);
+    ctx.fillStyle="rgba(202,232,244,.72)";
+    for(let i=0;i<76;i++){
+      const radius=49*Math.sqrt(i/76);
+      ctx.beginPath();
+      ctx.ellipse(64+Math.cos(i*2.4)*radius*.72,64+Math.sin(i*2.4)*radius,1+5*(1-i/76),2+9*(1-i/76),.26,0,Math.PI*2);
+      ctx.fill();
+    }
+    return tex;
+  },[]);
+  useEffect(()=>()=>sprayMap.dispose(),[sprayMap]);
   const mistTex = useMemo(() => makeSoftMistTexture(), []);
   useEffect(() => () => mistTex.dispose(), [mistTex]);
 
@@ -267,12 +283,11 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     () => ({
       uTime: { value: 0 },
       uSurge: { value: 0 },
+      uHeight: {value:1},
       uOpacity: { value: 0 },
     }),
     []
   );
-  const auraUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), []);
-  const ringUniforms = useMemo(() => ({ uOpacity: { value: 0 }, uTime: { value: 0 } }), []);
 
   const sprayRefPoints = useRef<THREE.Points>(null);
   const sprayGeo = useMemo(() => {
@@ -301,15 +316,40 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     []
   );
 
+  const gust=useMemo(()=>({value:0}),[]);
   const merryClone = useMemo(() => {
     const c = scene.clone();
     c.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
+      if(obj.material instanceof THREE.MeshStandardMaterial)obj.material=obj.material.clone();
+      if(obj.name.startsWith("Mainsail") && obj.material instanceof THREE.MeshStandardMaterial){
+        const cloth=obj.material;
+        cloth.onBeforeCompile=shader=>{
+          shader.uniforms.gust=gust;
+          shader.vertexShader="uniform float gust;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+            "#include <begin_vertex>\n transformed.z += .055*gust*sin(position.y*5.+position.x*2.);");
+        };
+        obj.material=cloth;
+      }
       obj.castShadow = true;
       obj.receiveShadow = true;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (m instanceof THREE.MeshStandardMaterial) {
+          const before=m.onBeforeCompile;
+          const sail=obj.name.startsWith("Mainsail");
+          m.customProgramCacheKey=()=>sail?"sky-sail-reveal":"sky-hull-reveal";
+          m.onBeforeCompile=(shader,renderer)=>{
+            before.call(m,shader,renderer);
+            shader.uniforms.showHull=reveal;
+            shader.fragmentShader="uniform vec2 showHull;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+              float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
+              outgoingLight*=mix(.085,1.,showHull.x);
+              outgoingLight+=vec3(.47,.75,1.)*rim*showHull.y*2.7;
+              outgoingLight+=vec3(.27,.14,.043)*showHull.x*diffuseColor.rgb;
+              #include <opaque_fragment>
+            `);
+          };
           m.envMapIntensity = 0.95;
           if (m.map && m.map.colorSpace !== THREE.SRGBColorSpace) {
             m.map.colorSpace = THREE.SRGBColorSpace;
@@ -319,14 +359,30 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       }
     });
     return c;
-  }, [scene]);
+  }, [scene,gust,reveal]);
+  useEffect(()=>()=>merryClone.traverse(o=>{
+    if(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial)o.material.dispose();
+  }),[merryClone]);
 
+  const {gl,camera,scene:world}=useThree();
+  useEffect(()=>{
+    // Compile the ship with the voyage lighting before the swap reveals it.
+    const warm=window.setTimeout(()=>{
+      if(breakerRef.current)void gl.compileAsync(breakerRef.current,camera,world).catch(()=>{});
+      const preview=new THREE.Scene();
+      preview.add(merryClone.clone(true));
+      merryClone.traverse(o=>{if(o instanceof THREE.Mesh && o.material.map)gl.initTexture(o.material.map);});
+      void gl.compileAsync(preview,camera,world).catch(()=>{ /* normal draw compiles on demand */ });
+    },40);
+    return ()=>window.clearTimeout(warm);
+  },[gl,camera,world,merryClone]);
   const elapsedRef = useRef(0);
   const prevStateRef = useRef<string>("idle");
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.08);
     const state = journeyManager.skypieaAscent;
+    gust.value=0;
 
     if (state !== prevStateRef.current) {
       if (state === "swapping" || state === "descending") elapsedRef.current = 0;
@@ -334,15 +390,15 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     }
 
     const g = groupRef.current;
-    const magic = magicRef.current;
+    const curtain=breakerRef.current;
     const geyser = geyserRef.current;
     const boil = boilRef.current;
     const sprayPts = sprayRefPoints.current;
-    if (!g || !magic || !geyser || !boil || !sprayPts) return;
+    if (!g || !curtain || !geyser || !boil || !sprayPts) return;
 
     if (state === "idle" || state === "arrival" || state === "island") {
       g.visible = false;
-      magic.visible = false;
+      curtain.visible=false;
       geyser.visible = false;
       boil.visible = false;
       sprayPts.visible = false;
@@ -359,107 +415,90 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const sea = sampleSea(anchor.x, anchor.z, clock.elapsedTime);
 
     if (state === "descending") {
-      const u = Math.min(1,t/6);
+      const u = Math.min(1,t/DROP_SECONDS);
       journeyManager.skypieaAscentProgress=u;
-      const canopy=canopyRef.current;
       const done=reduced || u>=1;
-      const fall=Math.min(1,u/.31);
-      const glide=THREE.MathUtils.clamp((u-.31)/.44,0,1);
-      // Free fall, canopy braking, short drop after release, then a damped rebound.
-      const height=150-88*fall*fall-62*(glide+.38*glide*(1-glide)*(1-glide));
-      const impact=Math.max(0,t-4.5);
-      const bounce=-2.6*Math.sin(impact*10)*Math.exp(-3.7*impact);
-      const open=THREE.MathUtils.smoothstep(u,.22,.34)*(1-THREE.MathUtils.smoothstep(u,.61,.72));
-      g.visible=!done && u<.9;
-      g.position.set(anchor.x,-1+sea.height+MERRY_Y_OFFSET+height+bounce,anchor.z);
-      g.scale.setScalar(MERRY_SCALE);
-      g.rotation.set(-.53*Math.sin(fall*Math.PI)+.13*Math.sin(t*5)*open,anchor.heading,
-        .14*Math.sin(t*3)*(1-glide)+bounce*.055);
-      journeyManager.skypieaMerryY=g.position.y;
-      if(canopy){
-        canopy.visible=open>.01;
-        canopy.scale.set(open,.64+.36*open,open);
+      const sec=returnTime(u);
+      const ease=THREE.MathUtils.smoothstep;
+      if(!done && !journeyManager.orientationPaused && !document.hidden){
+        for(const [time,sound] of cues)if(sec-dt<time && sec>=time)audioManager.playSfx(sound);
       }
+      // Continuous velocity at line tension and at the start of the final glide.
+      // 0 -> 64 units/s, brake to 12, then carry the hull to the water.
+      const fall=THREE.MathUtils.clamp(sec/1.5,0,1);
+      const brake=THREE.MathUtils.clamp(sec-1.5,0,1);
+      const glide=THREE.MathUtils.clamp((sec-2.5)/(TOUCHDOWN-2.5),0,1);
+      const height=48*(1-fall*fall)+38-64*brake+26*brake*brake+
+        12*(TOUCHDOWN-2.5)*(1-glide);
+      const impact=Math.max(0,sec-TOUCHDOWN);
+      const bounce=-2.25*Math.sin(impact*10)*Math.exp(-3.3*impact);
+      const load=Math.sin(brake*Math.PI);
+      const bank=Math.sin(glide*Math.PI);
+      gust.value=(.25+.74*bank+.52*load)*Math.sin(sec*14)+bounce*.35;
+      g.visible=!done && sec<HANDOFF;
+      // The ocean mesh sits at -3. Settle the keel below the sampled wave
+      // before transferring the load, even on the first rebound.
+      const surface=sea.height-3;
+      const draft=1.58*ease(sec,TOUCHDOWN-.075,TOUCHDOWN+.16);
+      g.position.set(anchor.x,surface+.1*RETURN_SCALE+height+bounce-draft,anchor.z);
+      g.scale.setScalar(RETURN_SCALE);
+      g.rotation.set(.38*(1-fall)+.09*Math.sin(fall*Math.PI)-.125*load+.06*bank+bounce*.044,
+        anchor.heading+.04*bank,.11*(1-fall)+.075*load+.05*Math.sin(glide*6.28)+bounce*.034,"YXZ");
+      journeyManager.skypieaMerryY=g.position.y;
       geyser.visible=false;
-      magic.visible=false;
-      const splash=u>.75 && u<.96 && !done;
+      const splash=impact>0 && impact<1.76 && !done;
       boil.visible=splash;
       sprayPts.visible=splash;
       if(splash){
-        const fade=Math.max(0,1-impact/1.24);
-        boil.position.set(anchor.x,sea.height+.65,anchor.z);
-        boil.scale.setScalar(12+impact*34);
-        (boil.material as THREE.MeshBasicMaterial).opacity=.88*fade;
+        const fade=1-ease(impact,.38,1.76);
+        boil.position.set(anchor.x,surface+.42,anchor.z);
+        boil.scale.set(13+impact*23,18+impact*23,1);
+        (boil.material as THREE.MeshBasicMaterial).opacity=.44*fade;
         const mat=sprayPts.material as THREE.PointsMaterial;
         mat.blending=THREE.NormalBlending;
-        mat.opacity=.8*fade;
-        mat.size=3.5+impact*4;
+        mat.opacity=.53*fade;
+        mat.size=5.2-impact*1.9;
         const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
+        const c=Math.cos(anchor.heading),sn=Math.sin(anchor.heading);
         spraySeeds.forEach((seed,i)=>{
-          const radius=5+impact*(8+seed.radius*.53);
-          const y=impact*(19+seed.phase*19)-36*impact*impact;
-          attr.setXYZ(i,anchor.x+Math.cos(seed.angle)*radius,sea.height+y,anchor.z+Math.sin(seed.angle)*radius);
+          const age=Math.max(0,impact-.19*seed.speed);
+          const across=(i%2?1:-1)*(3+age*(seed.radius*.54));
+          const along=Math.sin(seed.angle)*(8+age*7);
+          const y=age*(14+seed.phase*28)-39*age*age;
+          attr.setXYZ(i,anchor.x+c*across+sn*along,surface+y,anchor.z-sn*across+c*along);
         });
         attr.needsUpdate=true;
       }
       if(done)journeyManager.resumeBlueSea();
       return;
     }
-    if(canopyRef.current)canopyRef.current.visible=false;
     const sprayMaterial=sprayPts.material as THREE.PointsMaterial;
-    sprayMaterial.blending=THREE.AdditiveBlending;
-    sprayMaterial.size=30;
-    sprayMaterial.opacity=.28;
+    sprayMaterial.blending=THREE.NormalBlending;
+    sprayMaterial.size=4.5;
+    sprayMaterial.opacity=.64;
 
-    // Stage 1: 0.0s -> 1.8s — Magic Sunny -> Going Merry transformation
-    const SWAP_DUR = 1.8;
-    // Stage 2: 1.8s -> 6.6s — Knock Up Stream eruption & vertical ascent into clouds
-    const ASCENT_DUR = 4.8;
-
-    if (t < SWAP_DUR) {
-      if (journeyManager.skypieaAscent !== "swapping") {
-        journeyManager.setSkypieaAscent("swapping");
-      }
-      const u = t / SWAP_DUR;
-      journeyManager.skypieaAscentProgress = u;
-      // Sharp radiant peak at u = 0.50 where Sunny vanishes and Going Merry materializes
-      const flash = Math.sin(u * Math.PI);
-      const sharpFlash = Math.pow(flash, 1.35);
-      journeyManager.skypieaSwapFlash = sharpFlash;
-
-      // Going Merry emerges cleanly right at peak u >= 0.45
-      const reveal = THREE.MathUtils.smoothstep(u, 0.42, 0.85);
-      g.visible = reveal > 0.01;
-      g.position.set(anchor.x, -1 + sea.height + MERRY_Y_OFFSET, anchor.z);
-      g.rotation.set(sea.dx * 0.4, anchor.heading, sea.dz * 0.4);
-      g.scale.setScalar(MERRY_SCALE * (0.15 + 0.85 * reveal));
-
-      // Magic golden-cyan swirling ring & soft luminous Fresnel aura (zero hard sphere edge!)
-      magic.visible = true;
-      magic.position.set(anchor.x, 8 + sea.height, anchor.z);
-      auraUniforms.uOpacity.value = sharpFlash * 0.95;
-      ringUniforms.uOpacity.value = sharpFlash * 0.90;
-      ringUniforms.uTime.value = t;
-      if (haloRef.current) {
-        const s = 12 + sharpFlash * 16;
-        haloRef.current.scale.setScalar(s);
-      }
-      if (ringRef.current) {
-        ringRef.current.rotation.z = t * 3.8;
-        ringRef.current.scale.setScalar(1.0 + u * 1.45);
-      }
-
-      // Subtle pre-eruption bubbling boil starts building beneath Going Merry
-      const preBoil = THREE.MathUtils.smoothstep(u, 0.55, 1.0);
-      geyser.visible = false;
-      boil.visible = preBoil > 0.01;
-      boil.position.set(anchor.x, -2.4, anchor.z);
-      boil.scale.setScalar(16 + preBoil * 28);
-      (boil.material as THREE.MeshBasicMaterial).opacity = preBoil * 0.65;
-      sprayPts.visible = false;
+    const SWAP_DUR=2.76;
+    const ASCENT_DUR=4.8;
+    if(t<SWAP_DUR){
+      // Sunny publishes its pose at priority -1 with the preceding progress.
+      // Read the same value here so exactly one hull is visible on every frame.
+      g.visible=journeyManager.skypieaAscentProgress>=.5;
+      journeyManager.skypieaAscentProgress=t/SWAP_DUR;
+      breaker.value=t;
+      curtain.visible=t<2.21;
+      const light=THREE.MathUtils.smoothstep(t,1.78,2.42);
+      const strike=reduced?0:Math.exp(-(((t-1.91)/.098)**2));
+      reveal.value.set(light,strike);
+      const y=-3+sea.height-.12;
+      g.position.set(anchor.x,y,anchor.z);
+      g.rotation.set(-sea.dx*.32,anchor.heading,sea.dz*.27,"YXZ");
+      g.scale.setScalar(MERRY_SCALE);
+      journeyManager.skypieaMerryY=y;
+      geyser.visible=boil.visible=sprayPts.visible=false;
       return;
     }
-
+    curtain.visible=false;
+    reveal.value.set(1,0);
     // Stage 2: Knock Up Stream erupts & shoots Going Merry straight up through the storm!
     const au = Math.min(1, (t - SWAP_DUR) / ASCENT_DUR);
     if (au >= 1) {
@@ -472,23 +511,23 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     }
     if (journeyManager.skypieaAscent !== "ascending") {
       journeyManager.setSkypieaAscent("ascending");
+      audioManager.playSfx("stream-rise");
     }
     journeyManager.skypieaAscentProgress = au;
-    journeyManager.skypieaSwapFlash = Math.max(0, 1 - (t - SWAP_DUR) * 2.5) * 0.35;
-    magic.visible = false;
+    curtain.visible=false;
 
     // Dramatic accelerating vertical surge (0 -> 270 world units)
-    const ease = au < 0.12
-      ? (au / 0.12) * (au / 0.12) * 0.03
-      : 0.03 + Math.pow((au - 0.12) / 0.88, 1.55) * 0.97;
-    const shipY = -1 + sea.height + MERRY_Y_OFFSET + ease * 270;
+    // The pressure pulse accelerates hard, then the crest coasts into mist.
+    const ease = au*au*(2.15-1.15*au);
+    const shipY = -3 + sea.height - .12 + ease * 270;
+    if(t-dt<SWAP_DUR+2.1 && t>=SWAP_DUR+2.1)audioManager.playSfx("stream-spray");
     const pitchUp = -THREE.MathUtils.smoothstep(au, 0.02, 0.35) * 0.68
       + Math.sin(au * Math.PI * 3.0) * 0.06;
     const roll = Math.sin(au * Math.PI * 4.5) * 0.11;
 
     g.visible = true;
     g.position.set(anchor.x, shipY, anchor.z);
-    g.rotation.set(pitchUp, anchor.heading + Math.sin(au * Math.PI * 1.6) * 0.35, roll);
+    g.rotation.set(pitchUp, anchor.heading + Math.sin(au * Math.PI * 1.6) * 0.22, roll,"YXZ");
     g.scale.setScalar(MERRY_SCALE);
     journeyManager.skypieaMerryY = shipY;
 
@@ -497,73 +536,54 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     geyserUniforms.uTime.value = t;
     geyserUniforms.uSurge.value = surge;
     geyserUniforms.uOpacity.value = Math.min(1, surge * 1.15);
-    const colHeight = Math.max(40, shipY + 12);
+    const colHeight = Math.max(.2,shipY+10.25);
+    geyserUniforms.uHeight.value=colHeight;
     geyser.visible = true;
-    geyser.position.set(anchor.x, colHeight * 0.5 - 3, anchor.z);
+    geyser.position.set(anchor.x, colHeight * 0.5 - 10, anchor.z);
     geyser.scale.set(1, colHeight / 100, 1);
 
     // Wide churning eruption ring at ocean surface
     boil.visible = true;
-    boil.position.set(anchor.x, -2.2, anchor.z);
-    boil.scale.setScalar(34 + surge * 52 + Math.sin(t * 7.5) * 5);
+    boil.position.set(anchor.x, -2.55+sea.height, anchor.z);
+    boil.scale.setScalar(24 + surge * 39 + Math.sin(t * 7.5) * 4);
     boil.rotation.z = t * 1.4;
-    (boil.material as THREE.MeshBasicMaterial).opacity = 0.78 * (1 - THREE.MathUtils.smoothstep(au, 0.72, 1.0));
+    (boil.material as THREE.MeshBasicMaterial).opacity = 0.34 * (1 - THREE.MathUtils.smoothstep(au, 0.72, 1.0));
 
-    // Soft luminous mist sprites spiraling upward alongside the Knock Up Stream (zero angular polygons!)
-    sprayPts.visible = au < 0.96;
-    const pAttr = sprayGeo.getAttribute("position") as THREE.BufferAttribute;
-    const pArr = pAttr.array as Float32Array;
-    for (let i = 0; i < SPRAY_COUNT; i++) {
-      const sd = spraySeeds[i];
-      const frac = (sd.phase + t * sd.speed) % 1;
-      const a = sd.angle + frac * 5.6 + t * 1.1;
-      const r = (sd.radius + frac * 24) * (0.62 + 0.55 * surge);
-      const py = -2 + frac * (shipY + 48);
-      pArr[i * 3] = anchor.x + Math.cos(a) * r;
-      pArr[i * 3 + 1] = py;
-      pArr[i * 3 + 2] = anchor.z + Math.sin(a) * r;
-    }
-    pAttr.needsUpdate = true;
+    // Ballistic spray breaks over the lip while entrained foam races up the shaft.
+    sprayPts.visible = au < .99;
+    sprayMaterial.opacity=.58*surge;
+    const attr=sprayGeo.getAttribute("position") as THREE.BufferAttribute;
+    spraySeeds.forEach((sd,i)=>{
+      const life=(sd.phase+t*(.59+sd.speed*.57))%1;
+      const lip=i%3!==0;
+      const a=sd.angle+life*(lip ? .36 : 1.45)+t*.34;
+      const r=lip ? 7+life*(7+sd.radius*.29) : 11+10*(1-life)+Math.sin(a*5+t)*2;
+      const y=lip ? shipY+life*(15+sd.radius*.32)-life*life*41 : -10+life*colHeight;
+      attr.setXYZ(i,anchor.x+Math.cos(a)*r*surge,y,anchor.z+Math.sin(a)*r*surge);
+    });
+    attr.needsUpdate=true;
   });
 
   return (
     <>
-      {(phase === "arrival" || phase === "island") && <WhiteSea source={scene} reduced={reduced} />}
+      {(phase === "arrival" || phase === "island" || phase === "descending") && <WhiteSea passenger={passenger} source={scene} reduced={reduced} />}
+      {(phase === "arrival" || phase === "island" || phase === "descending") && !reduced && (
+        <React.Suspense fallback={<PendingOctopus />}><BalloonOctopus merry={groupRef} passenger={passenger} /></React.Suspense>
+      )}
       <group ref={groupRef} visible={false}>
         <primitive object={merryClone} dispose={null} />
-        <group ref={canopyRef} visible={false}><ReturnCanopy /></group>
+
       </group>
 
-      {/* Soft Luminous Magic Transformation Aura (Thousand Sunny -> Going Merry) */}
-      <group ref={magicRef} visible={false}>
-        <mesh ref={haloRef}>
-          <sphereGeometry args={[1, 28, 18]} />
-          <shaderMaterial
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            uniforms={auraUniforms}
-            vertexShader={AURA_VERT}
-            fragmentShader={AURA_FRAG}
-          />
-        </mesh>
-        <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[28, 28]} />
-          <shaderMaterial
-            transparent
-            side={THREE.DoubleSide}
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            uniforms={ringUniforms}
-            vertexShader={`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`}
-            fragmentShader={RING_FRAG}
-          />
-        </mesh>
-      </group>
-
+      <mesh ref={breakerRef} visible={false} frustumCulled={false} renderOrder={9999}>
+        <planeGeometry args={[2,2]}/>
+        <shaderMaterial transparent depthTest={false} depthWrite={false} uniforms={waveUniforms}
+          vertexShader="varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}"
+          fragmentShader={BREAKER}/>
+      </mesh>
       {/* Knock Up Stream Water Column */}
       <mesh ref={geyserRef} visible={false} frustumCulled={false}>
-        <cylinderGeometry args={[14, 30, 100, 40, 28, true]} />
+        <cylinderGeometry args={[10, 19, 100, 96, 84, true]} />
         <shaderMaterial
           transparent
           depthWrite={false}
@@ -583,7 +603,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       {/* Soft Upward-Shooting Mist & Spray Plume */}
       <points ref={sprayRefPoints} geometry={sprayGeo} visible={false} frustumCulled={false}>
         <pointsMaterial
-          map={mistTex}
+          map={sprayMap}
           size={30}
           sizeAttenuation
           transparent
@@ -604,8 +624,18 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
 export function SkypieaStormSystem({ reducedMotion = false }: { reducedMotion?: boolean }) {
   const [merryNeeded, setMerryNeeded] = React.useState(false);
 
+  useEffect(()=>{
+    // Start the small hull fetch while the voyage is loading. Keep the 9 MB island lazy.
+    useGLTF.preload(GOING_MERRY_GLB_PATH,"/draco/");
+    return ()=>audioManager.setVoyageLayer("sea");
+  },[]);
   useFrame(() => {
-    if (!merryNeeded && (daylight.storm.value > 0.15 || journeyManager.skypieaAscent !== "idle")) {
+    const phase=journeyManager.skypieaAscent;
+    audioManager.setVoyageLayer(phase==="ascending" ? "launch" :
+      phase==="arrival" || phase==="island" ? phase :
+      phase==="descending" ? "return" :
+      phase==="swapping" || daylight.storm.value>.16 ? "storm" : "sea");
+    if (!merryNeeded && (journeyManager.heroAssetsReady || daylight.storm.value > 0.15 || journeyManager.skypieaAscent !== "idle")) {
       setMerryNeeded(true);
     }
   });

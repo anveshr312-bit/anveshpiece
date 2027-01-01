@@ -1252,6 +1252,12 @@ function Nearby({spot,phase,quality,still,assetTier}:{
   const [lod,setLod]=useState(0);
 
   useFrame(({camera})=>{
+    // Never load intermediate ports on a Log Pose jump or behind the White Sea.
+    const sky=journeyManager.skypieaAscent;
+    if(sky!=="idle" && sky!=="descending"){
+      if(lod!==0)setLod(0);
+      return;
+    }
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);
     const radius=geography[spot.id].radius;
@@ -1346,6 +1352,11 @@ export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spo
         await waitIdle();
         if (cancelled) return;
         const url = resolvePortUrl(baseName, assetTier);
+        // Leave the GPU upload queue free for the storm and the return.
+        while (!cancelled && journeyManager.skypieaAscent !== "idle") {
+          await new Promise<void>(resolve => { timerId = window.setTimeout(resolve, 750); });
+        }
+        if (cancelled) return;
         await warmGltfOnGpu(url, gl, scene, camera, `prewarm:${baseName}`);
       }
     };

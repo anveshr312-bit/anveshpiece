@@ -314,10 +314,7 @@ export function PortfolioRuntime() {
           lastStateProgress.current = target;
           setSailingProgress(target);
           journeyManager.setSailingProgress(target);
-          // Let Sunny settle 2 frames onto Skypiea storm coordinates, then launch swap + Knock Up Stream
-          window.setTimeout(() => {
-            journeyManager.startSkypieaAscent(journeyManager.shipHeading);
-          }, 900);
+          journeyManager.startSkypieaAscent(journeyManager.shipHeading);
         } else {
           journeyManager.startSkypieaAscent(journeyManager.shipHeading);
         }

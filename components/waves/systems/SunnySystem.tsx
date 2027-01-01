@@ -1,5 +1,6 @@
 "use client";
 
+import { HANDOFF, returnTime } from "./SkyReturn";
 import React, { useRef, MutableRefObject, useEffect } from "react";
 import { sampleSea } from "./Swell";
 import { useFrame } from "@react-three/fiber";
@@ -127,7 +128,7 @@ export function SunnySystem({
     const skypieaMode = journeyManager.skypieaAscent;
     const swappedToMerry =
       skypieaMode === "ascending" ||
-      skypieaMode === "arrival" || skypieaMode === "island" || (skypieaMode === "descending" && journeyManager.skypieaAscentProgress < .9) ||
+      skypieaMode === "arrival" || skypieaMode === "island" || (skypieaMode === "descending" && returnTime(journeyManager.skypieaAscentProgress) < HANDOFF) ||
       (skypieaMode === "swapping" && journeyManager.skypieaAscentProgress >= 0.50);
 
     shipRef.current.visible = shouldBeVisible && !fullyObscuredInPrologue && !swappedToMerry;
@@ -141,7 +142,22 @@ export function SunnySystem({
       return;
     }
 
+    if (skypieaMode === "descending" || skypieaMode === "swapping") {
+      smoothedSailing.current=sailingProgressRef?.current ?? journeyManager.sailingProgress;
+      // Log Pose can advance the route while the hidden Sunny isn't publishing its position.
+      const {position,rotationY}=getShipWorldTransform(smoothedSailing.current);
+      if(skypieaMode==="swapping"){
+        const advance=-6*(1-journeyManager.skypieaAscentProgress)**2;
+        position.x+=Math.sin(rotationY)*advance;
+        position.z+=Math.cos(rotationY)*advance;
+      }
+      lastShipPos.current.copy(position);
+      Object.assign(journeyManager.skypieaAnchor,{x:position.x,z:position.z,heading:rotationY});
+      Object.assign(journeyManager.shipPosition,{x:position.x,y:position.y,z:position.z});
+      journeyManager.shipHeading=rotationY;
+    }
     if (fullyObscuredInPrologue || swappedToMerry) {
+      if(contactRef.current)contactRef.current.visible=false;
       return;
     }
 
@@ -190,17 +206,13 @@ export function SunnySystem({
       phase === WorldPhase.FREE_ROAM
     ) {
       const transform = getShipWorldTransform(smoothedSailing.current);
-      currentPos.current.copy(transform.position);
+      currentPos.current.copy(skypieaMode==="swapping"?lastShipPos.current:transform.position);
       headingY = transform.rotationY;
       bankRoll = transform.bankRoll;
     }
 
     shipRef.current.position.copy(currentPos.current);
-    const swapShrink =
-      skypieaMode === "swapping"
-        ? Math.max(0.05, 1 - THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress, 0.15, 0.52))
-        : 1;
-    shipRef.current.scale.setScalar(SHIP_SCALE * swapShrink);
+    shipRef.current.scale.setScalar(SHIP_SCALE);
 
 
     const dx = currentPos.current.x - lastShipPos.current.x;

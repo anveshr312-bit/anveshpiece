@@ -1,5 +1,6 @@
 "use client";
 
+import { returnTime, TOUCHDOWN } from "./SkyReturn";
 import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -21,6 +22,8 @@ function patchMaritimeWaterShader(water: Water) {
   mat.uniforms.sunDirection = daylight.direction;
   mat.uniforms.uSunset = daylight.sunset;
   mat.uniforms.uStorm = daylight.storm;
+  mat.uniforms.uAirborne = { value: 0 };
+  mat.uniforms.uLanding = {value:-1};
   mat.uniforms.uLightning = daylight.lightning;
   mat.uniforms.uHorizon = daylight.horizon;
   mat.uniforms.uCoast = { value: new THREE.Vector3(0,0,-1) };
@@ -68,6 +71,8 @@ varying float vHeight;
 uniform vec3 uHorizon;
 uniform float uSunset;
 uniform float uStorm;
+uniform float uAirborne;
+uniform float uLanding;
 uniform float uLightning;
 uniform vec2 uReef;
 uniform vec3 uCoast;
@@ -128,6 +133,7 @@ uniform float uShipActive;`
       reflectionSample=reflectionSample*.5+
         (texture2D(mirrorSampler,uvMirror-blur).rgb+texture2D(mirrorSampler,uvMirror+blur).rgb)*.25;
     #endif
+    reflectionSample=mix(reflectionSample,uHorizon*.65,uAirborne);
     valid = mix(1.,valid,atSea);
     // Let sky light tint the surface while dark hulls retain their silhouette.
     float skyLight=smoothstep(.16,.53,dot(reflectionSample,vec3(.21,.72,.07)));
@@ -210,6 +216,11 @@ uniform float uShipActive;`
     // Grounded sun glitter & subtle dual-lobe specular path across swells (day + evening)
     vec3 sunN = normalize(sunDirection);
     vec3 reflRay = reflect(-sunN, surfaceNormal);
+    if(uLanding>=0.){
+      float edge=length(vec2(alongDist*.76,perpDist))+noise.y*9.+sin(alongDist*1.22+time)*.86-(5.+uLanding*16.);
+      float wash=exp(-.072*edge*edge)*(1.-smoothstep(.36,2.12,uLanding));
+      waterBody=mix(waterBody,foamWhite,wash*(.12+.68*foamBreakup));
+    }
     float specTight = pow(max(dot(reflRay, eyeDirection), 0.), 260.);
     float specBroad = pow(max(dot(reflRay, eyeDirection), 0.), 26.);
     waterBody *= mix(vec3(1.), vec3(1., .91, .84), uSunset);
@@ -465,6 +476,12 @@ export function OceanSystem({
       ) {
         return;
       }
+      // No ship reflection hundreds of feet above the water. Resume before touchdown.
+      const airborne = journeyManager.skypieaAscent==="swapping" || journeyManager.skypieaAscent==="ascending" ||
+        (journeyManager.skypieaAscent==="descending" &&
+          returnTime(journeyManager.skypieaAscentProgress)<TOUCHDOWN-.58);
+      (mat as THREE.ShaderMaterial).uniforms.uAirborne.value = airborne ? 1 : 0;
+      if (airborne) return;
       const rate = mirrorRateRef.current;
       if (rate > 1) {
         mirrorFrameRef.current = (mirrorFrameRef.current + 1) % rate;
@@ -558,8 +575,13 @@ export function OceanSystem({
         journeyManager.phase === JourneyPhase.LEAVING_MIST ||
         journeyManager.phase === JourneyPhase.EXPLORING ||
         journeyManager.phase === JourneyPhase.DESTINATION_ENCOUNTER;
-      const targetActive = shipVisible && journeyManager.burstLift<1 ? 1.0 : 0.0;
-      mat.uniforms.uShipActive.value = THREE.MathUtils.damp(
+      const returning=journeyManager.skypieaAscent==="descending";
+      const age=returnTime(journeyManager.skypieaAscentProgress)-TOUCHDOWN;
+      mat.uniforms.uLanding.value=returning?age:-1;
+      const swap=journeyManager.skypieaAscent==="swapping";
+      const merry=(swap && journeyManager.skypieaAscentProgress>=.5) || journeyManager.skypieaAscent==="ascending";
+      const targetActive = !merry && shipVisible && journeyManager.burstLift<1 && (!returning || age>=0) ? 1.0 : 0.0;
+      mat.uniforms.uShipActive.value = merry ? 0 : THREE.MathUtils.damp(
         mat.uniforms.uShipActive.value,
         targetActive,
         3.5,

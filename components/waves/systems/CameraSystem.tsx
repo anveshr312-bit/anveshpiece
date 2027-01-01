@@ -3,6 +3,7 @@
 import React, { MutableRefObject, useRef, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { returnTime, TOUCHDOWN, HANDOFF, CLEAR } from "./SkyReturn";
 import { useInputSystem } from "./InputSystem";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 import { getShipWorldTransform, getCameraWorldTransform } from "./WorldTrajectory";
@@ -202,7 +203,8 @@ export function CameraSystem({
         }
 
         const targetSailing = sailingProgressRef ? sailingProgressRef.current : 0;
-        if (performance.now()-journeyManager.burstAt < 2250) {
+        if(journeyManager.skypieaAscent==="swapping")smoothedSailingCam.current=targetSailing;
+        else if (performance.now()-journeyManager.burstAt < 2250) {
           smoothedSailingCam.current = journeyManager.flightPosition;
         } else if (jPhase === JourneyPhase.LEAVING_MIST) {
           // Ensure camera starts mist-exit synced directly to the ship's departure coordinates
@@ -282,42 +284,59 @@ export function CameraSystem({
       _lookAt.y += journeyManager.burstLift * .8;
       _pos.y += journeyManager.burstLift * .34;
 
-      // Cinematic Skypiea sequence: hero orbit during magic swap -> dramatic upward Knock Up Stream tracking
+      // Cinematic Skypiea sequence: stern tracking through a breaking wave -> dramatic upward Knock Up Stream tracking
       const skyState = journeyManager.skypieaAscent;
       if (skyState === "descending" && !reducedMotion) {
         const anchor=journeyManager.skypieaAnchor;
         const u=journeyManager.skypieaAscentProgress;
-        const lock=1-THREE.MathUtils.smoothstep(u,.82,.985);
-        const angle=anchor.heading+2.66-u*2.02;
-        const distance=86+17*Math.sin(u*Math.PI);
+        const sec=returnTime(u);
+        const ease=THREE.MathUtils.smoothstep;
+        const catchView=ease(sec,0,1.94);
+        const landing=ease(sec,CLEAR+2.92,HANDOFF+.08);
+        const resume=ease(sec,HANDOFF+.06,10.96);
+        const lock=1-resume;
+        // Orbit onto the wake, never interpolate through the hull to the chase camera.
+        const azimuth=anchor.heading+2.08+.15*catchView+.66*landing;
+        const dx=_pos.x-anchor.x,dz=_pos.z-anchor.z;
+        const deltaAngle=Math.atan2(dx,dz)-azimuth;
+        const angle=azimuth+resume*Math.atan2(Math.sin(deltaAngle),Math.cos(deltaAngle));
+        const distance=THREE.MathUtils.lerp(108+16*catchView-47*landing,Math.hypot(dx,dz),resume);
         const height=journeyManager.skypieaMerryY;
-        _pos.x+=lock*(anchor.x+Math.sin(angle)*distance-_pos.x);
-        _pos.z+=lock*(anchor.z+Math.cos(angle)*distance-_pos.z);
-        _pos.y+=lock*(height+16+41*(1-THREE.MathUtils.smoothstep(u,.05,.45))-_pos.y);
+        const lag=-2*ease(sec,2.65,TOUCHDOWN)*(1-ease(sec,TOUCHDOWN+.5,CLEAR))
+          +8*ease(sec,CLEAR-.48,CLEAR+.22)*(1-ease(sec,CLEAR+.45,CLEAR+1.42));
+        const impact=Math.max(0,sec-TOUCHDOWN);
+        const kick=Math.sin(impact*21)*Math.exp(-5*impact)*2.4;
+        _pos.x=anchor.x+Math.sin(angle)*distance;
+        _pos.z=anchor.z+Math.cos(angle)*distance;
+        _pos.y+=lock*(height+60-39*catchView+7*landing+kick-_pos.y);
         _lookAt.x+=lock*(anchor.x-_lookAt.x);
-        _lookAt.y+=lock*(height+10+4*Math.sin(u*Math.PI)-_lookAt.y);
+        _lookAt.y+=lock*(height+20+2*catchView+lag-14*landing+kick*.25-_lookAt.y);
         _lookAt.z+=lock*(anchor.z-_lookAt.z);
       }
       if (skyState === "swapping" || skyState === "ascending") {
         const anchor = journeyManager.skypieaAnchor;
         const u = journeyManager.skypieaAscentProgress;
         if (skyState === "swapping") {
-          const ang = anchor.heading + 0.90 + u * 0.60;
-          const dist = 62 - u * 6;
-          _pos.set(anchor.x + Math.sin(ang) * dist, 16 + u * 4, anchor.z + Math.cos(ang) * dist);
-          _lookAt.set(anchor.x, 7.5, anchor.z);
+          const ease=THREE.MathUtils.smoothstep;
+          const drop=reducedMotion?1:ease(u,0,.37);
+          const cut=ease(u,.404,.56);
+          const push=reducedMotion?0:ease(u,.69,1);
+          const ang=anchor.heading+Math.PI+.15+cut*(1.95+push*.62);
+          const dist=77-19*drop-31*cut-9*push;
+          _pos.set(anchor.x+Math.sin(ang)*dist,10-7*drop-2.1*cut,anchor.z+Math.cos(ang)*dist);
+          _lookAt.set(anchor.x+Math.sin(anchor.heading)*push*2,5-4.8*cut,anchor.z+Math.cos(anchor.heading)*push*2);
         } else {
           const ang = anchor.heading + 1.50 + u * 1.15;
           // Pull camera cleanly outside the flared Knock Up Stream base so the full geyser + Going Merry frame dramatically
-          const dist = 128 + u * 58;
+          const dist = 81 + 68 * THREE.MathUtils.smoothstep(u,0,.57) - 29 * THREE.MathUtils.smoothstep(u,.62,1);
           const my = journeyManager.skypieaMerryY;
           const shake = reducedMotion ? 0 : Math.sin(state.clock.elapsedTime * 26.0) * 0.7 * (1 - u * 0.6);
           _pos.set(
             anchor.x + Math.sin(ang) * dist + shake,
-            Math.max(18, my * 0.45 + 6),
+            20 + my * (.72+.19*THREE.MathUtils.smoothstep(u,.66,1)),
             anchor.z + Math.cos(ang) * dist + shake
           );
-          _lookAt.set(anchor.x, my + 4, anchor.z);
+          _lookAt.set(anchor.x, my + 7.5 - Math.sin(u*Math.PI)*14, anchor.z);
         }
       }
 

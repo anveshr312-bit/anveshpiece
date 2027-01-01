@@ -1,5 +1,7 @@
 "use client";
 
+import { balloonVoice } from "./balloonVoice";
+
 import { AUDIO_MANIFEST, AudioChannelId } from "./audioManifest";
 import {
   AudioChannelSettings,
@@ -9,6 +11,8 @@ import {
 import type { EncounterSoundId } from "@/lib/journey/encounters";
 
 export type SfxId =
+  | "stream-rise" | "stream-spray"
+  | "sky-fall" | "sky-fill" | "sky-catch" | "sky-splash"
   | "menu-move"
   | "menu-confirm"
   | "menu-back"
@@ -58,6 +62,20 @@ class GameAudioManager {
   private musicAudio: HTMLAudioElement | null = null;
   private currentMusicTrackId: string | null = null;
   private musicFadeFactor = 0;
+  private fadeFrame = 0;
+  private skyMusic: HTMLAudioElement | null = null;
+  private voyageLayer: "sea"|"storm"|"launch"|"arrival"|"island"|"return" = "sea";
+  public setVoyageLayer(layer: GameAudioManager["voyageLayer"]){
+    if(layer===this.voyageLayer)return;
+    this.voyageLayer=layer;
+    if(layer==="launch" && !this.skyMusic){
+      this.skyMusic=new Audio();
+      this.skyMusic.preload="auto";
+      this.skyMusic.src=AUDIO_MANIFEST["skypiea-music"].path!;
+    }
+    if(layer==="arrival" && !this.settings.muted && !this.isPlaybackSuspended)this.playDistantSeaBird();
+    this.applySceneMix();
+  }
 
   private currentMode: AudioSceneMode = "silent";
   private isTabHidden = false;
@@ -310,7 +328,8 @@ class GameAudioManager {
             this.currentMode === "exploring" ||
             this.currentMode === "departure")
         ) {
-          if (Math.random() < 0.55) {
+          if(this.voyageLayer==="island")this.playDistantSeaBird();
+          else if (Math.random() < 0.55) {
             this.playSubtleShipCreak();
           } else {
             this.playDistantSeaBird();
@@ -432,6 +451,15 @@ class GameAudioManager {
         break;
     }
 
+    if(this.currentMode==="exploring" || this.currentMode==="encounter"){
+      switch(this.voyageLayer){
+        case "storm": targetAmbience=.97; targetOceanFreq=840; targetBreezeFreq=1900; break;
+        case "launch": targetAmbience=1.24; targetOceanFreq=1750; targetBreezeFreq=3400; break;
+        case "arrival": targetAmbience=.39; targetOceanFreq=125; targetBreezeFreq=1280; break;
+        case "island": targetAmbience=.24; targetOceanFreq=95; targetBreezeFreq=1750; break;
+        case "return": targetAmbience=.64; targetOceanFreq=270; targetBreezeFreq=2200; break;
+      }
+    }
     this.ambienceLevelGain.gain.setTargetAtTime(targetAmbience, now, 0.35);
     this.oceanFilter.frequency.setTargetAtTime(targetOceanFreq, now, 0.4);
     this.breezeFilter.frequency.setTargetAtTime(targetBreezeFreq, now, 0.4);
@@ -440,25 +468,45 @@ class GameAudioManager {
     this.updateMusicPlayback();
   }
 
+  private fadeMusic(target:number, duration:number){
+    cancelAnimationFrame(this.fadeFrame);
+    const from=this.musicFadeFactor,start=performance.now();
+    const fade=(now:number)=>{
+      const u=Math.min(1,Math.max(0,(now-start)/duration));
+      this.musicFadeFactor=from+(target-from)*u*u*(3-2*u);
+      this.syncExternalElementVolumes();
+      if(u<1)this.fadeFrame=requestAnimationFrame(fade);
+      else if(!target)this.musicAudio?.pause();
+    };
+    this.fadeFrame=requestAnimationFrame(fade);
+  }
+
   private updateMusicPlayback() {
+    const sky=this.voyageLayer==="arrival" || this.voyageLayer==="island";
     const desiredId =
       this.currentMode === "main-menu"
         ? "main-menu-music"
-        : this.currentMode === "exploring" || this.currentMode === "encounter"
+        : sky && this.currentMode!=="silent" ? "skypiea-music"
+        : this.voyageLayer==="sea" && (this.currentMode === "exploring" || this.currentMode === "encounter")
           ? "exploration-music"
           : null;
 
     const entry = desiredId ? AUDIO_MANIFEST[desiredId] : undefined;
     if (!entry || !entry.available || !entry.path) {
-      if (this.musicAudio && !this.musicAudio.paused) {
-        this.musicFadeFactor = 0;
-        this.syncExternalElementVolumes();
-        this.musicAudio.pause();
+      if(this.currentMusicTrackId){
+        this.currentMusicTrackId=null;
+        this.fadeMusic(0,570);
       }
       return;
     }
 
     if (!this.unlocked) return;
+    if(entry.id==="skypiea-music" && this.skyMusic){
+      this.musicAudio?.pause();
+      this.musicAudio=this.skyMusic;
+      this.skyMusic=null;
+      this.musicAudio.loop=true;
+    }
     if (!this.musicAudio) {
       this.musicAudio = new Audio();
       this.musicAudio.loop = true;
@@ -466,9 +514,10 @@ class GameAudioManager {
     }
     if (this.currentMusicTrackId !== entry.id) {
       this.currentMusicTrackId = entry.id;
-      this.musicAudio.src = entry.path;
+      if(this.musicAudio.getAttribute("src")!==entry.path)this.musicAudio.src = entry.path;
     }
-    this.musicFadeFactor = this.currentMode === "encounter" ? 0.4 : 1.0;
+    if(sky && !this.musicAudio.paused)return;
+    this.fadeMusic(entry.defaultGain*(!sky && this.currentMode==="encounter" ? .4 : 1),sky?120:1450);
     this.syncExternalElementVolumes();
     if (!this.isPlaybackSuspended && this.musicAudio.paused) {
       this.musicAudio.play().catch(() => {});
@@ -559,6 +608,11 @@ class GameAudioManager {
   }
 
   // ── Procedural Sound Effects ────────────────────────────────────────────────
+  public balloonVoice(){
+    if(!this.unlocked || this.isPlaybackSuspended || !this.ctx || !this.sfxGain)return;
+    return balloonVoice(this.ctx,this.sfxGain,this.getNoiseBuffer(this.ctx));
+  }
+
   public playSfx(id: SfxId) {
     this.ensureInit();
     if (
@@ -581,6 +635,28 @@ class GameAudioManager {
 
     const t = ctx.currentTime;
     switch (id) {
+      case "stream-rise":
+        this.synthFilteredBurst(ctx,t,95,360,1.64,.79);
+        this.synthFilteredBurst(ctx,t+.12,530,2600,2.4,.38);
+        break;
+      case "stream-spray":
+        this.synthFilteredBurst(ctx,t,1800,420,2.42,.47);
+        break;
+      case "sky-fall":
+        this.synthFilteredBurst(ctx,t,240,2400,1.25,.29);
+        break;
+      case "sky-fill":
+        this.synthFilteredBurst(ctx,t,440,1750,.88,.21);
+        break;
+      case "sky-catch":
+        this.synthWoodTick(ctx,t,122,.16,.24);
+        this.synthWoodTick(ctx,t+.07,201,.08,.15);
+        break;
+      case "sky-splash":
+        this.synthWoodTick(ctx,t,72,.23,.34);
+        this.synthFilteredBurst(ctx,t,360,85,.65,.66);
+        this.synthFilteredBurst(ctx,t+.03,3100,510,1.14,.42);
+        break;
       case "menu-move":
         this.synthWoodTick(ctx, t, 420, 0.055, 0.06);
         break;

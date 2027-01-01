@@ -34,6 +34,12 @@ export const AUDIO_MANIFEST: Record<string, AudioAssetEntry> = {
     license: "User-Supplied Asset",
     attribution: "Supplied /Prologue.mp3 (includes mixed backing score)",
   },
+  "skypiea-music": {
+    id: "skypiea-music", channel: "music", kind: "file",
+    path: "/sounds/skypiea-win.mp3", available: true, loop: true, defaultGain: .76,
+    creator: "One Piece OST", license: "User-supplied, publication rights unverified",
+    attribution: "We Did It, Huge Win!",
+  },
   "main-menu-music": {
     id: "main-menu-music",
     channel: "music",

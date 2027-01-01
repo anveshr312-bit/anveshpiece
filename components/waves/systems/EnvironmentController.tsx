@@ -268,7 +268,7 @@ export function EnvironmentController({
     const storm = daylight.storm.value = THREE.MathUtils.damp(daylight.storm.value, targetStorm, 2.2, dt);
 
     // Subtle rolling lightning flashes while inside the Skypiea storm
-    if (storm > 0.32) {
+    if (storm > 0.32 && journeyManager.skypieaAscent !== "descending") {
       const tNow = clock.elapsedTime;
       if (tNow >= nextFlashAt.current) {
         flashAge.current = 0;
