@@ -37,7 +37,21 @@ const Portfolio2DFallback = dynamic(
 const MainMenu = dynamic(() => import("@/components/menu/MainMenu").then(m => m.MainMenu), {
   ssr: false,
 });
-const UnifiedWorld = dynamic(() => import("@/components/waves/UnifiedWorld"), {
+// Re-run the import inside the loader, before React caches a rejected promise.
+async function loadWorld() {
+  const delays = [350, 1200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await import("@/components/waves/UnifiedWorld");
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== "ChunkLoadError" || attempt >= delays.length) {
+        throw error;
+      }
+      await new Promise(resolve => window.setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+const UnifiedWorld = dynamic(() => loadWorld(), {
   ssr: false,
 });
 const PrologueOverlay = dynamic(() => import("@/components/PrologueOverlay"), {
