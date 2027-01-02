@@ -10,7 +10,7 @@ export function makeLens(){
   const screen=new T.Scene(), color=new T.Color();
   const uniforms={
     source:{value:layer.texture},axis:{value:new T.Vector2()},
-    contact:{value:-1},gaussian:{value:false},finish:{value:true}
+    slide:{value:0},contact:{value:-1},gaussian:{value:false},finish:{value:true}
   };
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,depthTest:false,
@@ -20,15 +20,7 @@ export function makeLens(){
       uniform sampler2D source;
       uniform vec2 axis;
       uniform bool gaussian,finish;
-      uniform float contact;
-      // Each contact leaves a broken wet edge, then a tapered drag mark.
-      float cup(vec2 p,float radius,float drag){
-        vec2 q=p/radius;
-        float r=length(q);
-        float wet=exp(-94.*(r-.85)*(r-.85))*(.57+.4*sin(q.x*5.+q.y*3.));
-        float tail=exp(-14.*q.x*q.x)*smoothstep(-drag-.2,-drag+.2,q.y)*(1.-smoothstep(-.45,0.,q.y));
-        return wet+.43*tail;
-      }
+      uniform float contact,slide;
       void main(){
         vec4 c=vec4(0.);
         if(contact>=0.){
@@ -38,31 +30,12 @@ export function makeLens(){
           c=texture2D(source,v);
           c.rgb+=(1.-c.a)*press*skin.rgb/max(.001,skin.a);
           c.a+=press*(1.-c.a);
-          vec2 p=(v-vec2(.5,.49))/vec2(.29,.205);
-          vec2 wetPos=p;
-          p+=.017*sin(p.yx*16.)+.023*cos(p.yx*9.);
-          float r=length(p);
-          float rim=exp(-110.*(r-.87)*(r-.87));
-          float spec=exp(-dot((p-vec2(-.38,.72))*vec2(3.,6.),(p-vec2(-.38,.72))*vec2(3.,6.)));
-          float shine=(.52*rim*smoothstep(.05,1.,p.y-p.x)+.86*spec)
-            *(1.-smoothstep(.025,.38,contact));
-          float fog=(.084*rim+.092*(1.-smoothstep(.3,1.,r)))*(.73+.27*sin(5.*p.x+3.*p.y))
-            *smoothstep(0.,.23,contact)*(1.-smoothstep(1.51,2.74,contact));
-          float fade=smoothstep(.05,.12,contact)*(1.-smoothstep(1.49,2.78,contact));
-          float drag=1.15*smoothstep(.7,.94,contact)+1.4*smoothstep(1.19,1.58,contact);
-          float prints=0.;
-          for(int i=0;i<5;i++){
-            float u=float(i);
-            float age=contact-.06-u*.055;
-            float pop=smoothstep(0.,.04,age);
-            float stretch=1.+.28*exp(-max(0.,age)*12.)*sin(age*49.);
-            vec2 q=vec2(.45+.225*u+.12*pop,-.73-.145*u-.065*sin(4.*u));
-            prints+=pop*cup(wetPos-q,(.22-.016*u)*stretch,drag);
-            prints+=pop*cup(wetPos-vec2(-q.x,q.y+.1*cos(u)),(.18-.012*u)*stretch,drag*.7);
-          }
-          float bead=cup(wetPos-vec2(-.76,.11-.32*contact*contact),.049,.05);
-          float a=min(1.,shine+fog+fade*(.73*prints+.52*bead));
-          c=mix(c,vec4(.88,.97,1.,1.),a);
+          vec2 p=v-vec2(.5,.46);
+          float streak=.035*sin(57.*p.x+4.*p.y)+.017*sin(139.*p.x+8.*p.y);
+          float trail=smoothstep(-.18-min(.64,slide),-.04-min(.64,slide),p.y+streak)
+            *(1.-smoothstep(.04,.26,p.y+streak))*(1.-smoothstep(.21,.43,abs(p.x)+streak));
+          float wet=trail*(.07+streak)*smoothstep(.44,1.3,contact)*(1.-smoothstep(1.8,2.74,contact));
+          c=mix(c,vec4(.85,.94,1.,1.),wet);
         }else if(gaussian){
           float total=0.;
           for(int i=-8;i<=8;i++){
@@ -133,7 +106,7 @@ export function makeLens(){
       shake.pause();
     },
     hit(){shake?.play();},
-    render(gl:T.WebGLRenderer,camera:T.Camera,scene:T.Scene,trail:T.Vector2,until:number){
+    render(gl:T.WebGLRenderer,camera:T.Camera,scene:T.Scene,trail:T.Vector2,until:number,slide:number){
       const saved=gl.autoClear, old=gl.getRenderTarget(), alpha=gl.getClearAlpha();
       gl.getClearColor(color);
       gl.render(scene,camera);
@@ -142,6 +115,7 @@ export function makeLens(){
         key.position.set(1,2,3).applyQuaternion(camera.quaternion);
         const rack=until>0 && until<.12;
         uniforms.contact.value=-until;
+        uniforms.slide.value=slide;
         if(until>0 && !rack && trail.lengthSq()<.000001){
           gl.render(close,camera);
           return;

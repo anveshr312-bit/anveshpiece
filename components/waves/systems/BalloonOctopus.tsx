@@ -9,6 +9,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { journeyManager } from "./JourneyManager";
 
 import { AirFlight, makeExhaust, makeWhip } from "./AirFlight";
+import { glassContact } from "./GlassContact";
 import { makeLens } from "./BalloonLens";
 import { audioManager } from "@/lib/audio/AudioManager";
 import { HIT_TIME, CLEAR, UNWRAP, TOUCHDOWN, returnTime, CLOUD_EXIT } from "./SkyReturn";
@@ -73,6 +74,7 @@ export function BalloonOctopus({merry,passenger}:{
   const glContext=useThree(state=>state.gl);
   const mainCamera=useThree(state=>state.camera);
   const focus=useMemo(makeLens,[]);
+  const cups=useMemo(()=>glassContact(actor,focus.close),[actor,focus]);
   const dynamics=useMemo(()=>({
     flight:new AirFlight(), plume:makeExhaust(focus.close), whip:makeWhip(actor),
     velocity:new T.Vector3(), previous:new T.Vector3(), lastFrame:-1,
@@ -85,8 +87,8 @@ export function BalloonOctopus({merry,passenger}:{
     focus.close.add(actor);
     passenger.current=actor;
     const restore=focus.prepare(glContext,mainCamera);
-    return ()=>{restore();dynamics.voice?.dispose();dynamics.plume.dispose();passenger.current=null;actor.removeFromParent();focus.dispose();mixer.stopAllAction();mixer.uncacheRoot(actor);};
-  },[actor,animations,focus,mixer,glContext,mainCamera,passenger,dynamics]);
+    return ()=>{restore();dynamics.voice?.dispose();dynamics.plume.dispose();passenger.current=null;actor.removeFromParent();cups.dispose();focus.dispose();mixer.stopAllAction();mixer.uncacheRoot(actor);};
+  },[actor,animations,cups,focus,mixer,glContext,mainCamera,passenger,dynamics]);
 
   // Flight and impact share the descent clock.
   useFrame(({gl,camera,scene,clock})=>{
@@ -215,7 +217,8 @@ export function BalloonOctopus({merry,passenger}:{
       }
     }
     plume.update(obj,velocity,stopped?0:dt,age,age>.29 && elapsed<0);
-    focus.render(gl,cam,scene,trail,-elapsed);
+    cups.update(cam,elapsed,slide);
+    focus.render(gl,cam,scene,trail,-elapsed,slide);
   },1);
   return null;
 }
