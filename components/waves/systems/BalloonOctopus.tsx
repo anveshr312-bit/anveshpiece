@@ -98,9 +98,10 @@ export function BalloonOctopus({merry,passenger}:{
     audioManager.prepareDescent();
     let cancelled = false;
     void warmActor(glContext, actor, focus.close, () => cancelled)
+      .then(()=>{if(!cancelled)focus.warmImpact(glContext,mainCamera);})
       .catch(error => console.warn("Lens warm-up fell back to first draw", error));
     return () => { cancelled = true; };
-  }, [skyPhase, glContext, actor, focus]);
+  }, [skyPhase, glContext, actor, focus, mainCamera]);
 
   // Flight and impact share the descent clock.
   useFrame(({gl,camera,scene,clock})=>{

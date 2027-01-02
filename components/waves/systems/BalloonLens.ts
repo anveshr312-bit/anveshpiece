@@ -97,6 +97,37 @@ export function makeLens(){
       }finally{gl.setRenderTarget(old);}
 
     },
+    warmImpact(gl:T.WebGLRenderer,camera:T.Camera) {
+      // A compile alone doesn't submit the hidden cup instances or execute
+      // the blur pass. Exercise both in the lens's own private buffers.
+      const previous=gl.getRenderTarget();
+      const hidden:T.InstancedMesh[]=[];
+      const blending=quad.material.blending;
+      const source=uniforms.source.value;
+      try {
+        for(const mesh of close.children){
+          if(mesh instanceof T.InstancedMesh && !mesh.visible){
+            hidden.push(mesh);
+            mesh.visible=true;
+          }
+        }
+        gl.setRenderTarget(layer);
+        gl.render(close,camera);
+        gl.setRenderTarget(temp);
+        uniforms.source.value=layer.texture;
+        uniforms.gaussian.value=true;
+        uniforms.finish.value=false;
+        quad.material.blending=T.NoBlending;
+        gl.render(screen,camera);
+      } finally {
+        for(const mesh of hidden)mesh.visible=false;
+        uniforms.source.value=source;
+        uniforms.gaussian.value=false;
+        uniforms.finish.value=true;
+        quad.material.blending=blending;
+        gl.setRenderTarget(previous);
+      }
+    },
     prime(canvas:HTMLCanvasElement){
       const page=canvas.closest("main");
       if(!page || shake)return;
