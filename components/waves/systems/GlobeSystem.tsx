@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import React, { useRef, useMemo, useEffect, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -87,7 +88,7 @@ export function GlobeSystem({
     const loader = new THREE.TextureLoader();
 
     loader.load(
-      "/images/optimized/world-map-v1.webp",
+      assetPath("/images/optimized/world-map-v1.webp"),
       (tex) => {
         if (cancelled) {
           tex.dispose();

@@ -11,7 +11,7 @@ import {
 } from "./JourneyManager";
 import { graphicsQuality } from "./GraphicsQuality";
 import { SUNNY_GLB_PATH } from "./SunnySystem";
-import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH, preloadPortGltf, resolvePortUrl } from "./IslandSystem";
+import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH, preloadPortGltf } from "./IslandSystem";
 import { TITLE_REFLECTION_PATH } from "./ReflectionTextSystem";
 import { audioManager } from "@/lib/audio/AudioManager";
 
@@ -54,9 +54,9 @@ export function JourneyOrchestrator({
   }, []);
 
   // Tier 2 progressive loading behind the loading screen:
-  // Load Sunny, home (Foosha) AND the first port (Water 7) using the locked assetTier.
+  // Load Sunny and home (Foosha) using the locked assetTier.
   useEffect(() => {
-    if (!readiness.earthReady || tier2Triggered.current) return;
+    if (tier2Triggered.current) return;
     tier2Triggered.current = true;
     onEnableTier2();
 
@@ -73,12 +73,6 @@ export function JourneyOrchestrator({
       // Handled by fallback timeout
     }
     try {
-      // First port (Water 7) loaded behind the loading screen via single shared cache
-      preloadPortGltf(resolvePortUrl("water7_cinematic", graphicsQuality.assetTier));
-    } catch {
-      // Handled by fallback timeout
-    }
-    try {
       if (!useLite) {
         useTexture.preload(TITLE_REFLECTION_PATH);
       } else {
@@ -87,7 +81,7 @@ export function JourneyOrchestrator({
     } catch {
       // Suspense handles load
     }
-  }, [readiness.earthReady, onEnableTier2]);
+  }, [onEnableTier2]);
 
   // Safety timeout: never trap visitor if an optional Tier-2 asset stalls (pauses while portrait-gated)
   useEffect(() => {
@@ -110,7 +104,6 @@ export function JourneyOrchestrator({
       !readiness.earthReady ||
       !readiness.sunnyReady ||
       !readiness.fooshaReady ||
-      !readiness.water7Ready ||
       !readiness.oceanReady ||
       !readiness.titleReady ||
       shaderWarmupStarted.current
@@ -154,7 +147,6 @@ export function JourneyOrchestrator({
     readiness.earthReady,
     readiness.sunnyReady,
     readiness.fooshaReady,
-    readiness.water7Ready,
     readiness.oceanReady,
     readiness.titleReady,
     gl,

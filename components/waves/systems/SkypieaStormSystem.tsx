@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import React, { useMemo, useRef, useEffect } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -9,11 +10,12 @@ import { WhiteSea, preloadSkyIsland, prepareSkyClouds } from "./WhiteSea";
 import { journeyManager, useSkypieaAscent } from "./JourneyManager";
 import { BalloonOctopus, preloadOctopus } from "./BalloonOctopus";
 import { audioManager } from "@/lib/audio/AudioManager";
+import { graphicsQuality } from "./GraphicsQuality";
 import { ASCENT_SECONDS, FIRE, liftAt, streamPhase, buck } from "./Ascent";
 import { DROP_SECONDS, returnTime, TOUCHDOWN, HANDOFF } from "./SkyReturn";
 import { sampleSea } from "./Swell";
 
-export const GOING_MERRY_GLB_PATH = "/models/going_merry.glb";
+export const GOING_MERRY_GLB_PATH = assetPath("/models/going_merry.glb");
 
 // Sunny length 5979.14 * .004, Merry length 3.386. Keep the existing
 // descent rig in its authored units so the octopus sockets stay aligned.
@@ -266,11 +268,12 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
 
 function GoingMerryActor({ reduced }: { reduced: boolean }) {
   const phase = useSkypieaAscent();
-  useEffect(()=>{
-    if(phase==="ascending")void preloadSkyIsland();
-    if(phase==="ascending")prepareSkyClouds();
-    if(!reduced && (phase==="ascending" || phase==="arrival"))preloadOctopus();
-  },[phase,reduced]);
+  const hullReady=useRef<Promise<unknown>>(Promise.resolve());
+  const start=React.useCallback(()=>{
+    void hullReady.current.then(()=>{
+      if(journeyManager.skypieaAscent==="preparing")journeyManager.setSkypieaAscent("swapping");
+    });
+  },[]);
   const { scene } = useGLTF(GOING_MERRY_GLB_PATH, "/draco/");
   const groupRef = useRef<THREE.Group>(null);
   const passenger=useRef<THREE.Group|null>(null);
@@ -387,14 +390,11 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
   const {gl,camera,scene:world}=useThree();
   useEffect(()=>{
     // Compile the ship with the voyage lighting before the swap reveals it.
-    const warm=window.setTimeout(()=>{
-      if(breakerRef.current)void gl.compileAsync(breakerRef.current,camera,world).catch(()=>{});
-      const preview=new THREE.Scene();
-      preview.add(merryClone.clone(true));
-      merryClone.traverse(o=>{if(o instanceof THREE.Mesh && o.material.map)gl.initTexture(o.material.map);});
-      void gl.compileAsync(preview,camera,world).catch(()=>{ /* normal draw compiles on demand */ });
-    },40);
-    return ()=>window.clearTimeout(warm);
+    const preview=new THREE.Scene();
+    preview.add(merryClone.clone(true));
+    merryClone.traverse(o=>{if(o instanceof THREE.Mesh && o.material.map)gl.initTexture(o.material.map);});
+    hullReady.current=Promise.allSettled([preview,breakerRef.current,geyserRef.current,boilRef.current,sprayRefPoints.current]
+      .map(o=>o && gl.compileAsync(o,camera,world)));
   },[gl,camera,world,merryClone]);
   const elapsedRef = useRef(0);
   const prevStateRef = useRef<string>("idle");
@@ -416,7 +416,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const sprayPts = sprayRefPoints.current;
     if (!g || !curtain || !geyser || !boil || !sprayPts) return;
 
-    if (state === "idle" || state === "arrival" || state === "island") {
+    if (state === "idle" || state === "preparing" || state === "arrival" || state === "island") {
       g.visible = false;
       curtain.visible=false;
       geyser.visible = false;
@@ -623,10 +623,10 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
 
   return (
     <>
-      {(phase === "ascending" || phase === "arrival" || phase === "island" || phase === "descending") && <WhiteSea passenger={passenger} source={scene} reduced={reduced} />}
-      {(phase === "ascending" || phase === "arrival" || phase === "island" || phase === "descending") && !reduced && (
-        <React.Suspense fallback={<PendingOctopus />}><BalloonOctopus merry={groupRef} passenger={passenger} /></React.Suspense>
-      )}
+      {phase!=="idle" && <React.Suspense fallback={<PendingOctopus />}>
+        <WhiteSea passenger={passenger} source={scene} reduced={reduced} onReady={start} />
+        {!reduced && <BalloonOctopus merry={groupRef} passenger={passenger} />}
+      </React.Suspense>}
       <group ref={groupRef} visible={false}>
         <primitive object={merryClone} dispose={null} />
 
@@ -690,10 +690,15 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
  */
 export function SkypieaStormSystem({ reducedMotion = false }: { reducedMotion?: boolean }) {
   const [merryNeeded, setMerryNeeded] = React.useState(false);
+  const active=useSkypieaAscent()!=="idle";
+  useEffect(()=>{
+    if(!active)return;
+    graphicsQuality.beginBusy("skypiea");
+    return ()=>graphicsQuality.endBusy("skypiea");
+  },[active]);
+  const queued=useRef(false);
 
   useEffect(()=>{
-    // Start the small hull fetch while the voyage is loading. Keep the 9 MB island lazy.
-    useGLTF.preload(GOING_MERRY_GLB_PATH,"/draco/");
     return ()=>audioManager.setVoyageLayer("sea");
   },[]);
   useFrame(() => {
@@ -703,8 +708,19 @@ export function SkypieaStormSystem({ reducedMotion = false }: { reducedMotion?: 
       phase==="arrival" || phase==="island" ? phase :
       phase==="descending" ? "return" :
       phase==="swapping" || daylight.storm.value>.16 ? "storm" : "sea");
-    if (!merryNeeded && (journeyManager.heroAssetsReady || daylight.storm.value > 0.15 || journeyManager.skypieaAscent !== "idle")) {
-      setMerryNeeded(true);
+    const progress=journeyManager.sailingProgress;
+    if (!queued.current && ((progress>.715 && progress<.855) || phase!=="idle")) {
+      queued.current=true;
+      const prepare=()=>{
+        useGLTF.preload(GOING_MERRY_GLB_PATH,"/draco/");
+        void preloadSkyIsland();
+        if(!reducedMotion)preloadOctopus();
+        audioManager.prepareSkyAudio();
+        prepareSkyClouds();
+        setMerryNeeded(true);
+      };
+      if(window.requestIdleCallback)window.requestIdleCallback(prepare,{timeout:450});
+      else window.setTimeout(prepare,20);
     }
   });
 

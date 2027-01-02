@@ -52,6 +52,12 @@ export function SkyArrival({ phase, blocked }: { phase: SkypieaAscentState; bloc
     return () => window.removeEventListener("keydown", key, true);
   }, [active, blocked]);
 
+  if(phase==="preparing")return (
+    <div className="fixed inset-0 z-[19999] grid place-content-center gap-4 bg-slate-950/75 text-center text-white">
+      <p role="status">Preparing the Knock Up Stream…</p>
+      <button className="rounded-lg bg-slate-800 px-6 py-3" onClick={()=>journeyManager.resumeBlueSea()}>Back to sea</button>
+    </div>
+  );
   return (
     <div aria-hidden={!active || blocked} className="fixed inset-0 z-[19999]"
       style={{ pointerEvents: active && !blocked ? "auto" : "none", visibility: blocked ? "hidden" : "visible" }}>

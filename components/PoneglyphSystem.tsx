@@ -241,7 +241,7 @@ export function PoneglyphStone({ zoneId, className }: StoneProps) {
         <>
           {isZone3 && (
             <div className={`absolute inset-0 pointer-events-none z-[30] transition-all duration-1000 ${isDiscovered ? "opacity-0 -translate-y-40 scale-150 blur-xl" : "opacity-100"}`}>
-               <img src="/images/cloud.png" className="w-48 h-auto absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-80" alt="Cloud" />
+               <img src="/images/cloud.webp" className="w-48 h-auto absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-80" alt="Cloud" />
             </div>
           )}
 

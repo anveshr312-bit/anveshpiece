@@ -13,7 +13,7 @@ async function optimizeImages() {
   const jobs = [
     {
       name: 'world-map-v1.webp',
-      src: 'public/images/one-piece-world-map.webp',
+      src: 'source-assets/images/one-piece-world-map.webp',
       width: 2048,
       height: 1024,
       fit: 'fill',
@@ -21,7 +21,7 @@ async function optimizeImages() {
     },
     {
       name: 'title-reflection-v1.webp',
-      src: 'public/images/title_reflection.png',
+      src: 'source-assets/images/title_reflection.png',
       width: 2048,
       height: 1153,
       fit: 'inside',
@@ -29,7 +29,7 @@ async function optimizeImages() {
     },
     {
       name: 'helm-v1.webp',
-      src: 'public/images/helm.png',
+      src: 'source-assets/images/helm.png',
       width: 192,
       height: 192,
       fit: 'contain',
@@ -37,7 +37,7 @@ async function optimizeImages() {
     },
     {
       name: 'cloud-v1.webp',
-      src: 'public/images/cloud.png',
+      src: 'source-assets/images/cloud.png',
       width: 512,
       height: 512,
       fit: 'contain',
@@ -45,7 +45,7 @@ async function optimizeImages() {
     },
     {
       name: 'waternormals-v1.webp',
-      src: 'public/images/waternormals.jpg',
+      src: 'source-assets/images/waternormals.jpg',
       width: 512,
       height: 512,
       fit: 'fill',

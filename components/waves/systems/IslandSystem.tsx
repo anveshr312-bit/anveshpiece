@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import React, { MutableRefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useGLTF, useTexture } from "@react-three/drei";
@@ -11,9 +12,9 @@ import { PhaseInfo, WorldPhase, isPhaseAtLeast } from "./WorldPhase";
 import { journeyManager } from "./JourneyManager";
 import { getSharedGLTFLoader } from "@/lib/three/gltfLoader";
 
-export const FOOSHA_GLB_PATH = "/models/ports/foosha_botanical.glb";
-export const FOOSHA_LITE_GLB_PATH = "/models/ports/foosha_botanical-lite.glb";
-export const EGGHEAD_GLB_PATH = "/models/ports/egghead_botanical.glb";
+export const FOOSHA_GLB_PATH = assetPath("/models/ports/foosha_botanical.glb");
+export const FOOSHA_LITE_GLB_PATH = assetPath("/models/ports/foosha_botanical-lite.glb");
+export const EGGHEAD_GLB_PATH = assetPath("/models/ports/egghead_botanical.glb");
 
 const LITE_AVAILABLE = new Set([
   "foosha_botanical",
@@ -28,7 +29,7 @@ function resolvePortGlbName(baseName: string, tier?: string): string {
 }
 
 export function resolvePortUrl(baseName: string, assetTier?: string): string {
-  return `/models/ports/${resolvePortGlbName(baseName, assetTier)}.glb`;
+  return assetPath(`/models/ports/${resolvePortGlbName(baseName, assetTier)}.glb`);
 }
 
 // Single shared cache of parsed & material-patched GLTF port assets so warmGltfOnGpu + PortModel
@@ -799,7 +800,7 @@ function Windmill({x,still}:{x:number;still:boolean}) {
 function NewsCooFlock({still,count=2,parentScale=1,baseHeight=42,radius=58}:{
   still:boolean; count?:number; parentScale?:number; baseHeight?:number; radius?:number;
 }) {
-  const {scene}=useGLTF("/models/ports/coo.glb","/draco/");
+  const {scene}=useGLTF(assetPath("/models/ports/coo.glb"),"/draco/");
   const birdsRef=useRef<Array<THREE.Group | null>>([]);
   const time=useRef(0);
   const flapUniforms=useMemo(()=>Array.from({length:count},(_,i)=>({
@@ -973,7 +974,7 @@ function skyArchipelago(v:Village){
 function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
   name:string; scale?:number; targetWidth?:number; position:[number,number,number]; turn?:number; still?:boolean;
 }) {
-  const url = "/models/ports/" + name + ".glb";
+  const url = assetPath(`/models/ports/${name}.glb`);
   const gltf = usePortGltf(url);
   const flowTime=useRef(0);
   const {model,mixer,animatedFlows,normScale,offsetX,offsetZ}=useMemo(()=>{
@@ -1196,7 +1197,7 @@ function MarineSign() {
     return texture;
   },[]);
   React.useEffect(()=>()=>sign.dispose(),[sign]);
-  const logo=useTexture("/models/ports/marine.webp");
+  const logo=useTexture(assetPath("/models/ports/marine.webp"));
   logo.colorSpace=THREE.SRGBColorSpace;
   return <group position={[0,20,-3.8]}>
     <mesh><planeGeometry args={[31,11]}/><meshBasicMaterial map={sign} transparent depthWrite={false}/></mesh>
@@ -1236,16 +1237,6 @@ function Landmark({spot,close,still,painted=false,tier,particles=true}:{spot:Spo
   </group>;
 }
 
-// Serial port preload order (first port Water 7 warms behind the loading screen;
-// remaining surface ports stream strictly ONE AT A TIME during idle time).
-// Skypiea's sky island is NOT mounted on the blue sea; it opens via Knock Up Stream.
-const SERIAL_PORT_QUEUE = [
-  "marineford_upgraded",
-  "egghead_botanical",
-  "logue",
-  "coral",
-];
-
 function Nearby({spot,phase,quality,still,assetTier}:{
   spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;assetTier:string;
 }) {
@@ -1254,7 +1245,7 @@ function Nearby({spot,phase,quality,still,assetTier}:{
   useFrame(({camera})=>{
     // Never load intermediate ports on a Log Pose jump or behind the White Sea.
     const sky=journeyManager.skypieaAscent;
-    if(sky!=="idle" && sky!=="descending"){
+    if(sky!=="idle"){
       if(lod!==0)setLod(0);
       return;
     }
@@ -1299,88 +1290,23 @@ export function IslandSystem(props:Omit<React.ComponentProps<typeof Nearby>,"spo
   const lockedAssetTierRef = useRef<string>(graphicsQuality.assetTier);
   const assetTier = lockedAssetTierRef.current;
 
-  // 1) Behind the loading screen: load & GPU-warm the first port (Water 7) once via shared cache
-  React.useEffect(() => {
-    let cancelled = false;
-    const url = resolvePortUrl("water7_cinematic", assetTier);
-    const run = async () => {
-      await warmGltfOnGpu(url, gl, scene, camera, "prewarm:water7");
-      if (!cancelled) {
-        journeyManager.setWater7Ready(true);
-      }
+  // Only warm the next stop once the ship enters its approach window.
+  const queued=useRef(new Set<string>());
+  useFrame(()=>{
+    if(journeyManager.skypieaAscent!=="idle" || !journeyManager.heroAssetsReady)return;
+    const p=journeyManager.sailingProgress;
+    const name=p>.04 && p<.19?"water7_cinematic":p>=.19 && p<.34?"marineford_upgraded":
+      p>=.34 && p<.5?"egghead_botanical":p>=.5 && p<.69?"logue":p>.86?"coral":"";
+    if(!name || queued.current.has(name))return;
+    queued.current.add(name);
+    const warm=()=>{
+      if(journeyManager.skypieaAscent!=="idle"){queued.current.delete(name);return;}
+      void warmGltfOnGpu(resolvePortUrl(name,assetTier),gl,scene,camera,"prewarm:"+name)
+        .then(()=>{if(name==="water7_cinematic")journeyManager.setWater7Ready(true);});
     };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [gl, scene, camera, assetTier]);
-
-  // 2) After hero + Water 7 are ready: stream remaining ports strictly ONE AT A TIME during idle time
-  //    (single shared load + initTexture + compileAsync before visible; skipped on Lite / low / saveData)
-  React.useEffect(() => {
-    if (assetTier === "lite" || assetTier === "low") return;
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (connection?.saveData) return;
-
-    let cancelled = false;
-    let started = false;
-    let idleId: number | null = null;
-    let timerId: number | null = null;
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-
-    const waitIdle = () =>
-      new Promise<void>((resolve) => {
-        if (typeof w.requestIdleCallback === "function") {
-          idleId = w.requestIdleCallback(() => resolve(), { timeout: 2500 });
-        } else {
-          timerId = window.setTimeout(resolve, 1200);
-        }
-      });
-
-    const startQueue = async () => {
-      if (started || cancelled) return;
-      started = true;
-      for (const baseName of SERIAL_PORT_QUEUE) {
-        if (cancelled) return;
-        await new Promise<void>((r) => {
-          timerId = window.setTimeout(r, 2200);
-        });
-        if (cancelled) return;
-        await waitIdle();
-        if (cancelled) return;
-        const url = resolvePortUrl(baseName, assetTier);
-        // Leave the GPU upload queue free for the storm and the return.
-        while (!cancelled && journeyManager.skypieaAscent !== "idle") {
-          await new Promise<void>(resolve => { timerId = window.setTimeout(resolve, 750); });
-        }
-        if (cancelled) return;
-        await warmGltfOnGpu(url, gl, scene, camera, `prewarm:${baseName}`);
-      }
-    };
-
-    const unsub = journeyManager.subscribeReadiness((s) => {
-      if (s.heroAssetsReady) {
-        void startQueue();
-        unsub();
-      }
-    });
-    if (journeyManager.heroAssetsReady) {
-      void startQueue();
-      unsub();
-    }
-
-    return () => {
-      cancelled = true;
-      unsub();
-      if (idleId !== null && typeof w.cancelIdleCallback === "function") {
-        w.cancelIdleCallback(idleId);
-      }
-      if (timerId !== null) window.clearTimeout(timerId);
-    };
-  }, [gl, camera, assetTier]);
+    if(window.requestIdleCallback)window.requestIdleCallback(warm,{timeout:1600});
+    else window.setTimeout(warm,350);
+  });
 
   return <>{spots.map(spot=><Nearby key={spot.id} spot={spot} assetTier={assetTier} {...props}/>)}</>;
 }

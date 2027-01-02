@@ -38,7 +38,7 @@ export default function WhiteWhiteSea({ progress }: Props) {
         <div 
           className="absolute w-[150vw] h-[400px] opacity-40"
           style={{
-            backgroundImage: "url('/images/cloud.png')",
+            backgroundImage: "url('/images/cloud.webp')",
             backgroundSize: "cover",
             backgroundPosition: "center",
             transform: "translateZ(-300px) translateY(100px)",
@@ -49,7 +49,7 @@ export default function WhiteWhiteSea({ progress }: Props) {
         <div 
           className="absolute w-[100vw] h-[300px] opacity-60"
           style={{
-            backgroundImage: "url('/images/cloud.png')",
+            backgroundImage: "url('/images/cloud.webp')",
             backgroundSize: "contain",
             backgroundRepeat: "repeat-x",
             transform: "translateZ(-100px) translateY(50px)",
@@ -60,7 +60,7 @@ export default function WhiteWhiteSea({ progress }: Props) {
         <div 
           className="absolute w-[120vw] h-[250px] opacity-30"
           style={{
-            backgroundImage: "url('/images/cloud.png')",
+            backgroundImage: "url('/images/cloud.webp')",
             backgroundSize: "contain",
             backgroundRepeat: "space",
             transform: "translateZ(100px) translateY(-20px)",

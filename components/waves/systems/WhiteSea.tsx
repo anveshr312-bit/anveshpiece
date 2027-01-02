@@ -1,3 +1,4 @@
+import { assetPath } from "@/lib/assetPath";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { skyCloth } from "./SkyCloth";
@@ -13,7 +14,7 @@ let islandRequest:Promise<void>|undefined;
 export function preloadSkyIsland(){
   if(islandRequest)return islandRequest;
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  islandRequest=loader.loadAsync("/models/ports/skypiea-realistic.glb")
+  islandRequest=loader.loadAsync(assetPath("/models/ports/skypiea-realistic.glb"))
     .then(({scene})=>{islandSource=scene;})
     .catch(error=>{
       islandRequest=undefined;
@@ -494,22 +495,37 @@ function buildScene(source: T.Group, low: boolean) {
     });
     assets.forEach(a=>a.dispose());
   }
-  return {draw,dispose,ship,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(scene,camera).catch(()=>{})};
+  async function prime(gl:T.WebGLRenderer){
+    // Render both views privately to force lazy VAO, texture and shader setup.
+    const scratch=new T.WebGLRenderTarget(64,36);
+    const old=gl.getRenderTarget();
+    try{
+      gl.setRenderTarget(scratch);
+      draw(gl,16/9,17,true);
+      draw(gl,16/9,0,true);
+    }finally{
+      gl.setRenderTarget(old);
+      scratch.dispose();
+    }
+    await gl.compileAsync(scene,camera).catch(()=>{});
+  }
+  return {draw,dispose,ship,prime,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(scene,camera).catch(()=>{})};
 }
 
 // Take over just the final render pass. The original world, GL context and cached GLB stay mounted.
-export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:boolean;passenger?:{current:T.Group|null}}){
+export function WhiteSea({source,reduced,passenger,onReady}:{onReady:()=>void;source:T.Group;reduced:boolean;passenger?:{current:T.Group|null}}){
   const elapsed=useRef(0);
   const shot=useMemo(()=>buildScene(source,["low","lite"].includes(graphicsQuality.resolvedTier)),[source]);
   const glContext=useThree(state=>state.gl);
   useEffect(()=>{
     let cancelled=false;
     let frame=0;
-    void shot.warm(glContext);
+    const warm=shot.warm(glContext);
     // Upload at most one unique island texture per frame during flight.
     // A skip can otherwise send the whole GLB to the GPU on the same draw.
     void preloadSkyIsland().then(()=>{
-      if(cancelled || !islandSource)return;
+      if(cancelled)return;
+      if(!islandSource){journeyManager.resumeBlueSea();return;}
       const maps=new Set<T.Texture>();
       islandSource.traverse(o=>{
         if(!(o instanceof T.Mesh))return;
@@ -520,17 +536,25 @@ export function WhiteSea({source,reduced,passenger}:{source:T.Group;reduced:bool
       const queue=Array.from(maps);
       function upload(){
         const map=queue.pop();
-        if(!map || cancelled)return;
+        if(cancelled)return;
+        if(!map){
+          void warm.then(async()=>{
+            if(cancelled)return;
+            await shot.prime(glContext);
+            if(!cancelled)onReady();
+          });
+          return;
+        }
         glContext.initTexture(map);
-        if(queue.length)frame=requestAnimationFrame(upload);
+        frame=requestAnimationFrame(upload);
       }
       frame=requestAnimationFrame(upload);
     });
     return ()=>{cancelled=true;cancelAnimationFrame(frame);shot.dispose();};
-  },[shot,glContext]);
+  },[shot,glContext,onReady]);
   useFrame(({gl,size,scene,camera},delta)=>{
     const phase=journeyManager.skypieaAscent;
-    if(phase==="ascending"){gl.render(scene,camera);return;}
+    if(phase==="ascending" || phase==="swapping" || phase==="preparing"){gl.render(scene,camera);return;}
     if(phase==="descending" && reduced){
       if(journeyManager.skypieaAscentProgress<.5)shot.draw(gl,size.width/size.height,17,true);
       else gl.render(scene,camera);

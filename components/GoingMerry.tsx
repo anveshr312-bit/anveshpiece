@@ -119,7 +119,7 @@ export default function GoingMerry({ onClick, progress }: Props) {
                     }}
                 >
                     <Image
-                        src="/images/going_merry.png"
+                        src="/images/going_merry.webp"
                         alt="Going Merry"
                         fill
                         className="object-contain drop-shadow-2xl"

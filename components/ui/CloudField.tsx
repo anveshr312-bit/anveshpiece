@@ -97,7 +97,7 @@ function createPuff(spec: PuffSpec, mirrored: boolean) {
     const x = mirrored ? 100 - spec.x : spec.x;
     const rotate = mirrored ? -spec.rotate : spec.rotate;
 
-    puff.src = "/images/cloud.png";
+    puff.src = "/images/cloud.webp";
     puff.alt = "";
     puff.decoding = "async";
     puff.loading = "lazy";

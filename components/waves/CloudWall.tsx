@@ -1,5 +1,6 @@
 "use client";
 
+import { assetPath } from "@/lib/assetPath";
 import React, { useRef, MutableRefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Cloud, Clouds } from "@react-three/drei";
@@ -38,7 +39,7 @@ function CloudWallInner({
   rotationSpeed = 0,
   smoothingLambda = 9.0,
   velocityRef,
-  texture = "/images/optimized/cloud-v1.webp",
+  texture = assetPath("/images/optimized/cloud-v1.webp"),
   maxSegments = 14,
   opacityScale = 1.0,
 }: CloudWallProps) {

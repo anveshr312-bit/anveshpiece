@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import { returnTime, TOUCHDOWN } from "./SkyReturn";
 import { streamPhase } from "./Ascent";
@@ -454,7 +455,7 @@ export function OceanSystem({
     const loader = new THREE.TextureLoader();
     graphicsQuality.beginBusy("tex:waternormals");
     const tex = loader.load(
-      "/images/optimized/waternormals-v1.webp",
+      assetPath("/images/optimized/waternormals-v1.webp"),
       () => {
         graphicsQuality.endBusy("tex:waternormals");
         journeyManager.setOceanReady(true);

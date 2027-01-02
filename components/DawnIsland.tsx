@@ -63,7 +63,7 @@ export default function DawnIsland() {
                     style={{ width: `${CONFIG.size.width_px}px`, height: `${CONFIG.size.height_px}px` }}
                 >
                     <Image 
-                        src="/images/dawn_island.png" 
+                        src="/images/dawn_island.webp"
                         alt="Dawn Island" 
                         fill 
                         className="object-contain"

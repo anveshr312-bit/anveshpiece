@@ -6,15 +6,15 @@ import { PortraitState } from '../lib/types';
 import styles from '../styles/vegapunk.module.css';
 
 const STATE_IMAGES: Record<PortraitState, string> = {
-  idle: '/vegapunk/portraits/vegapunk-idle.png',
-  thinking: '/vegapunk/portraits/vegapunk-thinking.png',
-  explaining: '/vegapunk/portraits/serious-vegapunk-explaning.png',
-  excited: '/vegapunk/portraits/happy-vegapunk.png',
-  serious: '/vegapunk/portraits/vegapunk-angry.png',
-  pointing: '/vegapunk/portraits/vegapunk-saying.png',
-  shocked: '/vegapunk/portraits/shocking-vegapunk.png',
-  solving: '/vegapunk/portraits/vegapunk-solving-equation.png',
-  floating: '/vegapunk/portraits/normal-vegapunk-flying.png',
+  idle: '/vegapunk/portraits/vegapunk-idle.webp',
+  thinking: '/vegapunk/portraits/vegapunk-thinking.webp',
+  explaining: '/vegapunk/portraits/serious-vegapunk-explaning.webp',
+  excited: '/vegapunk/portraits/happy-vegapunk.webp',
+  serious: '/vegapunk/portraits/vegapunk-angry.webp',
+  pointing: '/vegapunk/portraits/vegapunk-saying.webp',
+  shocked: '/vegapunk/portraits/shocking-vegapunk.webp',
+  solving: '/vegapunk/portraits/vegapunk-solving-equation.webp',
+  floating: '/vegapunk/portraits/normal-vegapunk-flying.webp',
 };
 
 // Preload critical images on mount

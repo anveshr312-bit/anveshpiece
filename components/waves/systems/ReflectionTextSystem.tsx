@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import React, { useRef, useEffect, MutableRefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -7,7 +8,7 @@ import * as THREE from "three";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
-export const TITLE_REFLECTION_PATH = "/images/optimized/title-reflection-v1.webp";
+export const TITLE_REFLECTION_PATH = assetPath("/images/optimized/title-reflection-v1.webp");
 
 const TITLE_COLOR = new THREE.Color(1.0, 1.0, 1.0);
 

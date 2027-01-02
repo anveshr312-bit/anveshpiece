@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import { HANDOFF, returnTime, returnOffset } from "./SkyReturn";
 import React, { useRef, MutableRefObject, useEffect } from "react";
@@ -13,7 +14,7 @@ import { getShipWorldTransform } from "./WorldTrajectory";
 // Local Draco decoder — zero external gstatic network fetch
 useGLTF.setDecoderPath("/draco/");
 
-export const SUNNY_GLB_PATH = "/models/thousand_sunny_v1.glb";
+export const SUNNY_GLB_PATH = assetPath("/models/thousand_sunny_v1.glb");
 
 const SHIP_FINAL_POS = new THREE.Vector3(43, -1, -191.2);
 const SHIP_START_POS = new THREE.Vector3(44, -1, -210);

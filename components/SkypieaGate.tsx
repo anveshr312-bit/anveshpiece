@@ -62,7 +62,7 @@ export default function SkypieaGate({ progress }: Props) {
         <div 
           className="absolute w-[150vw] h-[600px] opacity-20 mix-blend-screen"
           style={{
-            backgroundImage: "url('/images/cloud.png')",
+            backgroundImage: "url('/images/cloud.webp')",
             backgroundSize: "cover",
             backgroundPosition: "center",
             transform: "translateZ(100px) translateY(100px)",

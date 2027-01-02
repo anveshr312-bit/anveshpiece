@@ -90,7 +90,7 @@ export default function CssAtmosphere({ progress }: Props) {
               rotate: cloud.rotate,
               scale: cloud.scale,
               opacity: cloud.opacity,
-              backgroundImage: "url('/images/cloud.png')",
+              backgroundImage: "url('/images/cloud.webp')",
               backgroundSize: "contain",
               backgroundRepeat: "no-repeat",
               backgroundPosition: "center",

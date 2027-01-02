@@ -64,7 +64,7 @@ function DaySky() {
   );
 }
 
-const CLOUD_TEXTURE = "/images/cloud.png";
+const CLOUD_TEXTURE = "/images/cloud.webp";
 
 // ─── 6-STAGE ATMOSPHERIC CLOUD PROGRESSION ───
 function CloudLayers() {
@@ -110,8 +110,8 @@ function CloudLayers() {
 
 // ─── PHASE 5 & 6: EPIC SKYPIEA REVEAL (Layered Cinematic Asset) ───
 function EpicSkypieaReveal() {
-  const gateTex = useTexture("/images/gate_skypiea.png");
-  const titleTex = useTexture("/images/Skypiea_text.png");
+  const gateTex = useTexture("/images/gate_skypiea.webp");
+  const titleTex = useTexture("/images/Skypiea_text.webp");
 
   const groupRef = useRef<THREE.Group>(null);
 

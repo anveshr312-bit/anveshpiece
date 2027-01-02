@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 export type AudioChannelId = "music" | "ambience" | "sfx" | "narration";
 
@@ -26,7 +27,7 @@ export const AUDIO_MANIFEST: Record<string, AudioAssetEntry> = {
     id: "prologue-narration",
     channel: "narration",
     kind: "file",
-    path: "/Prologue.mp3",
+    path: assetPath("/Prologue.mp3"),
     available: true,
     loop: false,
     defaultGain: 0.72,
@@ -36,7 +37,7 @@ export const AUDIO_MANIFEST: Record<string, AudioAssetEntry> = {
   },
   "skypiea-music": {
     id: "skypiea-music", channel: "music", kind: "file",
-    path: "/sounds/skypiea-win.mp3", available: true, loop: true, defaultGain: .76,
+    path: assetPath("/sounds/skypiea-win.mp3"), available: true, loop: true, defaultGain: .76,
     creator: "One Piece OST", license: "User-supplied, publication rights unverified",
     attribution: "We Did It, Huge Win!",
   },

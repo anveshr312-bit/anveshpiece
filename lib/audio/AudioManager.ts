@@ -65,14 +65,16 @@ class GameAudioManager {
   private fadeFrame = 0;
   private skyMusic: HTMLAudioElement | null = null;
   private voyageLayer: "sea"|"storm"|"hush"|"launch"|"arrival"|"island"|"return" = "sea";
+  public prepareSkyAudio(){
+    if(this.skyMusic || this.settings.muted)return;
+    this.skyMusic=new Audio();
+    this.skyMusic.preload="auto";
+    this.skyMusic.src=AUDIO_MANIFEST["skypiea-music"].path!;
+  }
   public setVoyageLayer(layer: GameAudioManager["voyageLayer"]){
     if(layer===this.voyageLayer)return;
     this.voyageLayer=layer;
-    if(layer==="launch" && !this.skyMusic){
-      this.skyMusic=new Audio();
-      this.skyMusic.preload="auto";
-      this.skyMusic.src=AUDIO_MANIFEST["skypiea-music"].path!;
-    }
+    if(layer==="launch")this.prepareSkyAudio();
     if(layer==="arrival" && !this.settings.muted && !this.isPlaybackSuspended)this.playDistantSeaBird();
     this.applySceneMix();
   }

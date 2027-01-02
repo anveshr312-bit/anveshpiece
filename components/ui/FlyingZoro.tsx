@@ -35,7 +35,7 @@ export default function FlyingZoro() {
         >
             <div className="relative w-full h-full">
                 <Image
-                    src="/images/flying%20zoro.gif"
+                    src="/images/flying%20zoro.webp"
                     alt="Flying Zoro"
                     fill
                     className="object-contain"

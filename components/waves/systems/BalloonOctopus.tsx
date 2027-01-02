@@ -1,4 +1,5 @@
 "use client";
+import { assetPath } from "@/lib/assetPath";
 
 import { useEffect, useMemo } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
@@ -12,7 +13,7 @@ import { makeLens } from "./BalloonLens";
 import { audioManager } from "@/lib/audio/AudioManager";
 import { HIT_TIME, CLEAR, UNWRAP, TOUCHDOWN, returnTime, CLOUD_EXIT } from "./SkyReturn";
 
-const url="/models/balloon-octopus-v2.glb";
+const url=assetPath("/models/balloon-octopus-v2.glb");
 const configure=(loader:GLTFLoader)=>{loader.setMeshoptDecoder(MeshoptDecoder);};
 export const preloadOctopus=()=>useLoader.preload(GLTFLoader,url,configure);
 const ease=T.MathUtils.smoothstep;

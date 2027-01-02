@@ -25,7 +25,7 @@ export default function ThreeVolumetricClouds({ progress, scrollSpeedZ, initialZ
 
   return (
     <group ref={groupRef}>
-      <Clouds material={THREE.MeshBasicMaterial} frustumCulled={false} texture="/images/cloud.png">
+      <Clouds material={THREE.MeshBasicMaterial} frustumCulled={false} texture="/images/cloud.webp">
         {/* Exact cloud parameters from reference implementation */}
         <Cloud seed={1}
           segments={1}
