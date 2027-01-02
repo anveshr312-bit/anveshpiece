@@ -17,7 +17,26 @@ let islandRequest:Promise<void>|undefined;
 export function preloadSkyIsland(){
   if(islandRequest)return islandRequest;
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  islandRequest=loader.loadAsync(assetPath("/models/ports/skypiea-realistic.glb"))
+  const url=assetPath("/models/ports/skypiea-realistic.glb");
+  // Read the entire body before parsing. A truncated stream can otherwise
+  // strand FileLoader's shared in-flight entry across subsequent visits.
+  async function download(){
+    for(let attempt=0;;attempt++){
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),30000);
+      try{
+        const response=await fetch(url,{signal:controller.signal,cache:attempt?"reload":"default"});
+        if(!response.ok)throw new Error("Island HTTP "+response.status);
+        const bytes=await response.arrayBuffer();
+        if(bytes.byteLength<12 || new DataView(bytes).getUint32(8,true)!==bytes.byteLength)
+          throw new Error("Incomplete island GLB");
+        return bytes;
+      }catch(error){
+        if(attempt)throw error;
+      }finally{clearTimeout(timer);}
+    }
+  }
+  islandRequest=download().then(bytes=>loader.parseAsync(bytes,url.slice(0,url.lastIndexOf("/")+1)))
     .then(({scene})=>{islandSource=scene;})
     .catch(error=>{
       islandRequest=undefined;
