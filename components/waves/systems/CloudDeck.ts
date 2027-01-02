@@ -1,7 +1,9 @@
 import * as T from "three";
 
 // Five independent, prelit density profiles share one upload and one draw.
-function bakeAtlas(){
+let cachedPixels:Uint8Array|undefined;
+function atlasPixels(){
+  if(cachedPixels)return cachedPixels;
   const n=128, pixels=new Uint8Array(5*n*n*4);
   let seed=281;
   const random=()=> (seed=seed*16807%2147483647)/2147483647;
@@ -13,10 +15,12 @@ function bakeAtlas(){
     for(let y=0;y<n;y++)for(let x=0;x<n;x++){
       const u=2*x/n-1,v=2*y/n-1;
       let z=-1, shade=0, weight=0;
-      for(const [cx,cy,r] of shapes){
+      for(let j=0;j<shapes.length;j++){
+        const shape=shapes[j],cx=shape[0],cy=shape[1],r=shape[2];
         const d=r*r-(u-cx)**2-(v-cy)**2;
         z=Math.max(z,d);
-        const w=Math.max(0,d+.08)**3;
+        if(d<=-.08)continue;
+        const q=d+.08,w=q*q*q;
         weight+=w;
         shade+=w*(.46+.29*v+.19*(v-cy+u-cx)/r);
       }
@@ -25,7 +29,11 @@ function bakeAtlas(){
       pixels[k+3]=255*T.MathUtils.smoothstep(z,-.075,.065)*(1-T.MathUtils.smoothstep(Math.max(Math.abs(u),Math.abs(v)),.79,.98));
     }
   }
-  const map=new T.DataTexture(pixels,5*n,n);
+  return cachedPixels=pixels;
+}
+
+function bakeAtlas(){
+  const map=new T.DataTexture(atlasPixels(),640,128);
   map.magFilter=T.LinearFilter;
   map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=true;
