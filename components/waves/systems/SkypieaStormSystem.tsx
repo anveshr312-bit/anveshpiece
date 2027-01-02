@@ -11,7 +11,7 @@ import { journeyManager, useSkypieaAscent } from "./JourneyManager";
 import { BalloonOctopus, preloadOctopus } from "./BalloonOctopus";
 import { audioManager } from "@/lib/audio/AudioManager";
 import { graphicsQuality } from "./GraphicsQuality";
-import { ASCENT_SECONDS, FIRE, liftAt, streamPhase, buck } from "./Ascent";
+import { ASCENT_SECONDS, FIRE, liftAt, streamPhase, streamBody } from "./Ascent";
 import { DROP_SECONDS, returnTime, TOUCHDOWN, HANDOFF } from "./SkyReturn";
 import { sampleSea } from "./Swell";
 
@@ -101,7 +101,15 @@ const GEYSER_VERT = `
     float flow=uv.y*uHeight*.093-uTime*6.;
     float twist=sin(flow+angle*4.)+.54*sin(angle*11.-flow*1.9)+.27*sin(angle*21.+flow*2.1);
     float lip=smoothstep(.84,1.,uv.y);
-    p.y+=lip*twist*min(.88,66./max(uHeight,1.));
+    // Redistribute the last grid rows in physical units. A stretched
+    // cylinder otherwise pulls the cap into a cone as altitude increases.
+    float tip=clamp((1.-uv.y)/.08333,0.,1.);
+    float cap=min(4.,uHeight*.08333);
+    if(tip<1.){
+      p.xz*=sqrt(max(0.,tip*(2.-tip)));
+      float below=cap*tip*tip+(uHeight*.08333-cap)*pow(tip,7.);
+      p.y=50.+(1.16-below+.74*twist*tip)*100./max(6.,uHeight);
+    }else p.y+=lip*twist*min(.88,66./max(uHeight,1.));
     p.xz+=vec2(sin(flow*.44),cos(flow*.57))*sin(uv.y*3.14159)*2.4;
     float flare = 1.0 + 0.13 * twist + lip*.26 + 0.55 * pow(1.0 - uv.y, 2.5);
     p.x *= flare * mix(0.55, 1.0, uSurge);
@@ -138,6 +146,9 @@ const GEYSER_FRAG = `
     // Two advection speeds break up the foam front.
     float u = vUv.x * 6.283185;
     float v = vUv.y * 17.0 - uTime * 9.5;
+    float sheet=foamNoise(vec2(u*9.,vUv.y*22.+uTime*6.));
+    float mist=foamNoise(vec2(u*37.,vUv.y*47.-uTime*17.));
+    v+=sheet*.78+mist*.32;
     float rib1 = sin(u * 14.0 + sin(v * 0.6 + u * 3.0) * 1.8);
     float rib2 = sin(u * 27.0 - v * 0.8 + sin(v * 1.2) * 0.9);
     float rush = sin(v * 1.9 + rib1 * 1.3) * 0.5 + 0.5;
@@ -153,7 +164,7 @@ const GEYSER_FRAG = `
       .63*foamNoise(vec2(u*91.+rib2*3.,v*4.7+uTime))-.81;
     float spray=smoothstep(.03,.57,grain+.28*filaments);
     col=mix(col*vec3(.68,.84,.93),crest,spray*.64);
-    float froth=grain*.12+sin(u*23.+v)*.02;
+    float froth=(mist-.5)*.094+grain*.12+sin(u*23.+v)*.02;
     float edge=vUv.y+froth;
     col=mix(col,crest,smoothstep(.78,1.,edge)*.94+.05*filaments);
     float verticalFade=.97*(1.-smoothstep(.94,1.08,edge));
@@ -281,6 +292,8 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
   const breaker=useMemo(()=>({value:0}),[]);
   const reveal=useMemo(()=>({value:new THREE.Vector2(1,0)}),[]);
   const waveUniforms=useMemo(()=>({sec:breaker,reduced:{value:reduced}}),[breaker,reduced]);
+  const debris=useRef<THREE.InstancedMesh>(null);
+  const chip=useMemo(()=>new THREE.Object3D(),[]);
   const geyserRef = useRef<THREE.Mesh>(null);
   const boilRef = useRef<THREE.Mesh>(null);
 
@@ -345,12 +358,12 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     c.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       if(obj.material instanceof THREE.MeshStandardMaterial)obj.material=obj.material.clone();
-      if(obj.name.startsWith("Mainsail") && obj.material instanceof THREE.MeshStandardMaterial){
+      if(/^(Mainsail|Flags|Rigging)/.test(obj.name) && obj.material instanceof THREE.MeshStandardMaterial){
         const cloth=obj.material;
         cloth.onBeforeCompile=shader=>{
           shader.uniforms.gust=gust;
           shader.vertexShader="uniform float gust;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-            "#include <begin_vertex>\n transformed.z += .055*gust*sin(position.y*5.+position.x*2.);");
+            "#include <begin_vertex>\n transformed.z += .046*gust*smoothstep(.45,2.6,position.y)*sin(position.y*5.+position.x*2.);");
         };
         obj.material=cloth;
       }
@@ -360,7 +373,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       for (const m of mats) {
         if (m instanceof THREE.MeshStandardMaterial) {
           const before=m.onBeforeCompile;
-          const sail=obj.name.startsWith("Mainsail");
+          const sail=/^(Mainsail|Flags|Rigging)/.test(obj.name);
           m.customProgramCacheKey=()=>sail?"sky-sail-reveal":"sky-hull-reveal";
           m.onBeforeCompile=(shader,renderer)=>{
             before.call(m,shader,renderer);
@@ -403,6 +416,7 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const dt = Math.min(delta, 0.08);
     const state = journeyManager.skypieaAscent;
     gust.value=0;
+    if(debris.current)debris.current.visible=false;
 
     if (state !== prevStateRef.current) {
       if (state === "swapping" || state === "descending") elapsedRef.current = 0;
@@ -564,27 +578,46 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const smooth=THREE.MathUtils.smoothstep;
     const calm=smooth(sec,0,.58);
     const kick=smooth(sec,FIRE,.82);
-    const slam=reduced?0:buck(sec);
-    const shipY=-3.12+sea.height*(1-calm)-1.65*calm+liftAt(sec);
+    streamBody.advance(sec);
+    const baseY=-3.12+sea.height*(1-calm);
+    const shipY=baseY+(reduced?liftAt(sec)-1.65*calm:streamBody.y);
+    const crestY=baseY+(reduced?shipY-baseY:streamBody.water);
     if(t-dt<SWAP_DUR+FIRE && sec>=FIRE)audioManager.playSfx("stream-rise");
     if(t-dt<SWAP_DUR+3.24 && sec>=3.24)audioManager.playSfx("stream-spray");
-    const pitchUp=-kick*.96+.84*smooth(sec,5.72,6.88)+.23*slam;
-    const roll=Math.sin(au*19)*.075*kick+.13*slam;
-    gust.value=kick*(.7+.38*Math.sin(sec*21)+slam)+2.1*Math.exp(-(((sec-.84)/.09)**2));
+    const pitchUp=reduced?-.19*kick:streamBody.pitch;
+    const roll=reduced?0:streamBody.roll;
+    gust.value=reduced?0:kick*(.48+.32*Math.sin(sec*21)+streamBody.load);
     g.visible = true;
     const edgeAngle=anchor.heading+Math.PI+.15+2.57-1.39*smooth(sec,.68,1.5)+.83*smooth(sec,3.1,5.5);
     const edge=6.4*smooth(sec,.66,1.07);
-    g.position.set(anchor.x+Math.sin(edgeAngle)*edge,shipY+1.24*kick+1.65*slam,anchor.z+Math.cos(edgeAngle)*edge);
+    g.position.set(anchor.x+Math.sin(edgeAngle)*edge,shipY+.65*kick,anchor.z+Math.cos(edgeAngle)*edge);
     g.rotation.set(pitchUp, anchor.heading + Math.sin(au * Math.PI * 1.6) * 0.22, roll,"YXZ");
     g.scale.setScalar(MERRY_SCALE);
     journeyManager.skypieaMerryY = shipY;
+
+    // Driftwood thrown from the lip falls behind the accelerating hull.
+    if(debris.current && !reduced && sec>1 && sec<6.7){
+      const bits=debris.current;
+      bits.visible=true;
+      for(let i=0;i<bits.count;i++){
+        const s=spraySeeds[i],age=(sec*.81+s.phase)%1;
+        const r=7.4+age*s.radius*.22;
+        chip.position.set(anchor.x+Math.sin(s.angle)*r,crestY+age*7-52*age*age,anchor.z+Math.cos(s.angle)*r);
+        chip.rotation.set(5*age,s.angle,age*9);
+        const size=Math.sin(Math.PI*age)*.13;
+        chip.scale.set(size,size*4,size*.6);
+        chip.updateMatrix();
+        bits.setMatrixAt(i,chip.matrix);
+      }
+      bits.instanceMatrix.needsUpdate=true;
+    }
 
     // Towering churning water column (Knock Up Stream)
     const surge = smooth(sec,FIRE,.88);
     geyserUniforms.uTime.value = t;
     geyserUniforms.uSurge.value = surge;
     geyserUniforms.uOpacity.value = Math.min(1, surge * 1.15);
-    const colHeight = Math.max(.2,shipY+9.55+Math.min(0,slam*1.6));
+    const colHeight = Math.max(.2,crestY+10.1);
     geyserUniforms.uHeight.value=colHeight;
     geyser.visible = surge>0;
     geyser.position.set(anchor.x, colHeight * 0.5 - 10, anchor.z);
@@ -615,7 +648,14 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
       }
       const a=sd.angle+life*.76+t*.49;
       const r=base?11+life*(4+sd.radius*.18):6+life*(7+sd.radius*.17);
-      const y=base?-3+life*(1-life)*(3+surge*48):shipY+life*(6+sd.radius*.13)-life*life*69;
+      if(!base && i%4===2){
+        const side=i%8===2?1:-1;
+        const dx=side*(1.17+life*(1.5+streamBody.spray*4)),dz=Math.sin(sd.angle)*3.28;
+        const s=Math.sin(anchor.heading),c=Math.cos(anchor.heading);
+        attr.setXYZ(i,g.position.x+dx*c+dz*s,crestY+life*(6+streamBody.spray*15)-life*life*24,g.position.z+dz*c-dx*s);
+        return;
+      }
+      const y=base?-3+life*(1-life)*(3+surge*48):crestY+life*(6+sd.radius*.13)-life*life*69;
       attr.setXYZ(i,anchor.x+Math.cos(a)*r,y,anchor.z+Math.sin(a)*r);
     });
     attr.needsUpdate=true;
@@ -638,6 +678,9 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
           vertexShader="varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}"
           fragmentShader={BREAKER}/>
       </mesh>
+      <instancedMesh ref={debris} args={[undefined,undefined,graphicsQuality.assetTier==="lite"?8:22]} visible={false} frustumCulled={false}>
+        <boxGeometry/><meshBasicMaterial color="#694432" />
+      </instancedMesh>
       {/* Knock Up Stream Water Column */}
       <mesh ref={geyserRef} visible={false} frustumCulled={false}>
         <cylinderGeometry args={[10, 19, 100, 96, 84, true]} />

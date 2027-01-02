@@ -3,7 +3,7 @@
 import { MutableRefObject, useRef, useMemo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { ASCENT_SECONDS, FIRE, liftAt } from "./Ascent";
+import { ASCENT_SECONDS, FIRE, liftAt, streamBody } from "./Ascent";
 import { returnTime, TOUCHDOWN, HANDOFF, CLEAR } from "./SkyReturn";
 import { useInputSystem } from "./InputSystem";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
@@ -336,11 +336,11 @@ export function CameraSystem({
           // Critically damped step response. Track the previous position while
           // looking ahead of the camera, then catch the bow on the side pass.
           const age=Math.max(0,sec-FIRE);
-          const lag=reducedMotion?0:.38*(1-side*.76)*(1-coast);
+          streamBody.advance(sec);
           const response=1-(1+age*19)*Math.exp(-age*19);
           const shake=reducedMotion?0:Math.sin(age*83)*1.08*Math.exp(-age*5);
-          const y=.9-1.15*ease(sec,0,.6)+liftAt(sec-lag)-4*chase+5*side;
-          const aim=-1.25*ease(sec,0,.58)+liftAt(sec-lag*.09)*response+2*side+3*chase*(1-side);
+          const y=.9+(reducedMotion?liftAt(sec):streamBody.eye)-4*chase+5*side+1.2*coast;
+          const aim=(reducedMotion?liftAt(sec):streamBody.y-.046*streamBody.v)*response+2*side+2*chase*(1-side);
           _pos.set(anchor.x+Math.sin(angle)*dist+shake,y+shake,anchor.z+Math.cos(angle)*dist-shake);
           _lookAt.set(anchor.x+2*(1-chase)*Math.sin(anchor.heading),aim+shake*.3,
             anchor.z+2*(1-chase)*Math.cos(anchor.heading));

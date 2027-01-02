@@ -1,4 +1,5 @@
 import { makeDeck } from "./CloudDeck";
+import { cloudLanding, streamBody } from "./Ascent";
 import { assetPath } from "@/lib/assetPath";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -347,7 +348,7 @@ function buildScene(source: T.Group, low: boolean) {
     const u=smooth(t,10,16.8);
     const settle=1-smooth(t,.27,1.84);
     const bob=Math.sin(t*2)*.06;
-    const plunge=settle*(1.1*Math.cos(5*Math.max(0,t-.25))*Math.exp(-1.9*Math.max(0,t-.25)));
+    const plunge=settle*cloudLanding(t,streamBody.v);
     ship.position.y=(wide?.032:.034)+bob*.66+plunge;
     ship.rotation.set(-.17*settle+.032*Math.sin(t*1.7),0,.038*Math.sin(t*1.3));
     ship.visible=true;
@@ -451,7 +452,7 @@ function buildScene(source: T.Group, low: boolean) {
     rim.intensity=wide?.74:2;
     spray.position.copy(ship.position);
     spray.rotation.y=ship.rotation.y;
-    spray.scale.copy(ship.scale).multiplyScalar(1+.72*Math.exp(-(((t-.67)/.2)**2)));
+    spray.scale.copy(ship.scale).multiplyScalar(1+.72*Math.exp(-(((t-.52)/.16)**2)));
     sea.boat.value.set(ship.position.x,ship.position.z,ship.scale.x);
     // During the fixed hold, draw the static island only once. Sea
     // and the Merry remain live. Re-bake on viewport or camera changes.
