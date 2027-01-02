@@ -351,6 +351,35 @@ async function warmGltfOnGpu(
   }
 }
 
+// Reflections use linear output. Compile both variants before the first
+// visible draw so rendering doesn't have to wait for shader linking.
+function useHomePrograms(model: THREE.Object3D | null, enabled: boolean) {
+  const {gl,camera,scene}=useThree();
+  const [ready,setReady]=useState<THREE.Object3D|null>(null);
+  React.useEffect(()=>{
+    if (!model || !enabled) return;
+    let cancelled=false;
+    async function prepare(root: THREE.Object3D) {
+      const target=new THREE.WebGLRenderTarget(1,1);
+      const previous=gl.getRenderTarget();
+      let compiled;
+      try {
+        gl.setRenderTarget(target);
+        compiled=gl.compileAsync(root,camera,scene);
+      } finally {
+        gl.setRenderTarget(previous);
+        target.dispose();
+      }
+      await compiled;
+      if (!cancelled) await gl.compileAsync(root,camera,scene);
+    }
+    const reveal=()=>{if(!cancelled)setReady(model);};
+    void prepare(model).then(reveal,reveal);
+    return ()=>{cancelled=true;};
+  },[model,enabled,gl,camera,scene]);
+  return !enabled || ready===model;
+}
+
 function usePortGltf(url: string): PortGltfAsset | null {
   const [asset, setAsset] = useState<PortGltfAsset | null>(() => portGltfCache.get(url) ?? null);
   React.useEffect(() => {
@@ -875,6 +904,8 @@ function NewsCooFlock({still,count=2,parentScale=1,baseHeight=42,radius=58}:{
       g.rotation.set(0.06*Math.cos(flapPhase),a+Math.PI/2,-0.14*Math.sin(a));
     }
   });
+  const birdsReady=useHomePrograms(birdModels[0],true);
+  if (!birdsReady) return null;
   return <>{birdModels.map((m,i)=>(
     <group key={i} ref={el=>{birdsRef.current[i]=el;}} scale={worldScale}>
       <primitive object={m} dispose={null}/>
@@ -1058,7 +1089,8 @@ function PortModel({name,scale=1,targetWidth,position,turn=0,still=false}:{
       if(model && mixer){mixer.stopAllAction();mixer.uncacheRoot(model);}
     };
   },[model,mixer,name]);
-  if (!model) return null;
+  const ready=useHomePrograms(model,name.startsWith("foosha_botanical"));
+  if (!model || !ready) return null;
   return (
     <group position={[position[0] + offsetX, position[1], position[2] + offsetZ]} rotation-y={turn} scale={normScale}>
       <primitive object={model} dispose={null}/>

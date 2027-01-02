@@ -38,6 +38,7 @@ export interface ReadinessSnapshot {
   titleReady: boolean;
   shadersReady: boolean;
   webglError: string | null;
+  menuReady: boolean;
   heroAssetsReady: boolean;
 }
 
@@ -179,6 +180,12 @@ class JourneyController {
     this.setSkypieaAscent("idle");
   }
 
+  // The menu is interactive as soon as the globe, sea, title and Sunny
+  // are ready. Scenery and the full fly-through have their own gate.
+  public get menuReady(): boolean {
+    return this.earthReady && this.oceanReady && this.titleReady && this.sunnyReady;
+  }
+
   public get heroAssetsReady(): boolean {
     return (
       this.earthReady &&
@@ -211,6 +218,7 @@ class JourneyController {
       titleReady: this.titleReady,
       shadersReady: this.shadersReady,
       webglError: this.webglError,
+      menuReady: this.menuReady,
       heroAssetsReady: this.heroAssetsReady,
     };
   }
@@ -323,7 +331,7 @@ class JourneyController {
   requestSkipIntro() {
     this.introSkipped = true;
     this.markIntroSeen();
-    if (this.heroAssetsReady) {
+    if (this.menuReady) {
       this.progress = 1.0;
       this.setPhase(JourneyPhase.MAIN_MENU);
     }

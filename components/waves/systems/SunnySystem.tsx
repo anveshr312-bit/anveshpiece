@@ -114,7 +114,22 @@ export function SunnySystem({
   }, [scene, anisotropy, enableShadows]);
 
   useEffect(()=>{
-    for(const object of [scene,wakeFront.current,blast.current,jet.current])if(object)void gl.compileAsync(object,camera,world).catch(()=>{ /* renderer compiles on draw */ });
+    // Queue both ship variants during the globe. The stern blast and shock
+    // front are invisible until sailing and can compile after the menu.
+    const mirror = new THREE.WebGLRenderTarget(1,1);
+    const previous = gl.getRenderTarget();
+    let pending;
+    try {
+      gl.setRenderTarget(mirror);
+      pending = gl.compileAsync(scene,camera,world);
+    } finally {
+      gl.setRenderTarget(previous);
+      mirror.dispose();
+    }
+    let cancelled=false;
+    void pending.then(()=>cancelled ? undefined : gl.compileAsync(scene,camera,world))
+      .catch(()=>{ /* first draw fallback */ });
+    return ()=>{ cancelled=true; };
   },[gl,camera,scene,world]);
 
   // The Sunny is already resident from the menu. Reuse that GLTF.

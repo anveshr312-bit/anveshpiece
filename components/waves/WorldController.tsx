@@ -15,7 +15,7 @@ import { ReflectionTextSystem } from "./systems/ReflectionTextSystem";
 import { JourneyOrchestrator } from "./systems/JourneyOrchestrator";
 import { QualityBudget } from "./systems/GraphicsQuality";
 import { WorldPhase, PhaseInfo, computeWorldPhase } from "./systems/WorldPhase";
-import { journeyManager } from "./systems/JourneyManager";
+import { journeyManager, JourneyPhase } from "./systems/JourneyManager";
 import { recordPerfError } from "@/components/debug/PerfOverlay";
 import { PerfSampler } from "@/components/debug/PerfSampler";
 
@@ -59,6 +59,7 @@ export function WorldController({
   onMistExitComplete?: (progress: number) => void;
 }) {
   const [tier2Enabled, setTier2Enabled] = useState(false);
+  const [sceneryEnabled, setSceneryEnabled] = useState(false);
   const descentDistanceRef = useRef(120);
   const velocityRef = useRef(0);
   const phaseInfoRef = useRef<PhaseInfo>({
@@ -73,6 +74,12 @@ export function WorldController({
   }, []);
 
   useFrame(() => {
+    // Keep the full fly-through intact. On a skip the menu gets the
+    // first paint before Foosha and its flock start sharing bandwidth.
+    if (!sceneryEnabled && (journeyManager.phase !== JourneyPhase.LOADING_DESCENT ||
+        (!journeyManager.introSkipped && progressRef.current > .08))) {
+      setSceneryEnabled(true);
+    }
     const info = computeWorldPhase(progressRef.current, isFreeRoam);
     const prevPhase = phaseInfoRef.current.phase;
     phaseInfoRef.current = info;
@@ -148,9 +155,9 @@ export function WorldController({
       {/* Tier 2: Progressive Hero Ocean, Sunny & Reflected Title */}
       {tier2Enabled && (
         <>
-          <SystemErrorBoundary name="islands" onError={() => journeyManager.setFooshaReady(true, true)}>
+          {sceneryEnabled && <SystemErrorBoundary name="islands" onError={() => journeyManager.setFooshaReady(true, true)}>
             <IslandSystem phase={phaseInfoRef} quality={qualityBudget} still={reducedMotion} />
-          </SystemErrorBoundary>
+          </SystemErrorBoundary>}
           <SystemErrorBoundary name="ocean" onError={() => journeyManager.setOceanReady(true)}>
             <OceanSystem
               isFreeRoam={isFreeRoam}

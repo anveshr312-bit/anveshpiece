@@ -97,7 +97,7 @@ export function ThematicHUD() {
         <button
           type="button"
           onClick={handleSkip}
-          disabled={skipPending && !readiness.heroAssetsReady}
+          disabled={skipPending && !readiness.menuReady}
           aria-label="Skip opening descent"
           className="voyage-control fixed z-40 px-3.5 py-2 min-h-[44px] flex items-center gap-2 font-ui text-xs tracking-[0.16em] uppercase text-[#DCE1DD]/75 hover:text-[#FFF1CE] transition-colors cursor-pointer pointer-events-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#D6AB58]"
           style={{
@@ -105,7 +105,7 @@ export function ThematicHUD() {
             right: "max(18px, env(safe-area-inset-right, 0px))",
           }}
         >
-          <span>{skipPending && !readiness.heroAssetsReady ? "Preparing Sea..." : "Skip Intro"}</span>
+          <span>{skipPending && !readiness.menuReady ? "Preparing Sea..." : "Skip Intro"}</span>
           <span aria-hidden="true" className="text-[#D6AB58]">›</span>
         </button>
       )}

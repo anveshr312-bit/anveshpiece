@@ -11,7 +11,6 @@ import {
 } from "./JourneyManager";
 import { graphicsQuality } from "./GraphicsQuality";
 import { SUNNY_GLB_PATH } from "./SunnySystem";
-import { FOOSHA_GLB_PATH, FOOSHA_LITE_GLB_PATH, preloadPortGltf } from "./IslandSystem";
 import { TITLE_REFLECTION_PATH } from "./ReflectionTextSystem";
 import { audioManager } from "@/lib/audio/AudioManager";
 
@@ -54,7 +53,7 @@ export function JourneyOrchestrator({
   }, []);
 
   // Tier 2 progressive loading behind the loading screen:
-  // Load Sunny and home (Foosha) using the locked assetTier.
+  // The island mounts separately once the camera approaches the sea.
   useEffect(() => {
     if (tier2Triggered.current) return;
     tier2Triggered.current = true;
@@ -66,11 +65,6 @@ export function JourneyOrchestrator({
       useGLTF.preload(SUNNY_GLB_PATH, "/draco/");
     } catch {
       // Suspense handles load
-    }
-    try {
-      preloadPortGltf(useLite ? FOOSHA_LITE_GLB_PATH : FOOSHA_GLB_PATH);
-    } catch {
-      // Handled by fallback timeout
     }
     try {
       if (!useLite) {
@@ -154,9 +148,9 @@ export function JourneyOrchestrator({
     camera,
   ]);
 
-  // Handle Skip Intro once hero assets ready
+  // Skip can finish before the optional island is ready.
   useEffect(() => {
-    if (!readiness.heroAssetsReady) return;
+    if (!readiness.menuReady) return;
     if (
       journeyManager.introSkipped &&
       (journeyManager.phase === JourneyPhase.LOADING_DESCENT ||
@@ -167,7 +161,7 @@ export function JourneyOrchestrator({
       progressRef.current = 1.0;
       journeyManager.setPhase(JourneyPhase.MAIN_MENU);
     }
-  }, [readiness.heroAssetsReady, progressRef]);
+  }, [readiness.menuReady, progressRef]);
 
   useFrame((_, rawDelta) => {
     if (!isTabVisible.current || journeyManager.orientationPaused) return;
@@ -216,7 +210,7 @@ export function JourneyOrchestrator({
           (journeyManager.hasSeenIntroThisSession() ||
             reducedMotion ||
             graphicsQuality.resolvedTier === "lite") &&
-          journeyManager.heroAssetsReady;
+          journeyManager.menuReady;
         if (returningFast) {
           progressRef.current = 1.0;
           journeyManager.setPhase(JourneyPhase.MAIN_MENU);

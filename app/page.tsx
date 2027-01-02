@@ -9,6 +9,7 @@ export default function Home() {
       <link rel="preload" as="image" crossOrigin="anonymous" href={assetPath("/images/optimized/world-map-v1.webp")} />
       <link rel="preload" as="fetch" crossOrigin="anonymous" href={assetPath("/models/thousand_sunny_v1.glb")} />
       <link rel="preload" as="image" crossOrigin="anonymous" href={assetPath("/images/optimized/waternormals-v1.webp")} />
+      <link rel="preload" as="image" crossOrigin="anonymous" href={assetPath("/images/optimized/title-reflection-v1.webp")} />
       <OrientationGate />
       <InitialLoadingShell />
       <PortfolioRuntime />
