@@ -3,6 +3,7 @@ import { assetPath } from "@/lib/assetPath";
 
 import { HANDOFF, returnTime, returnOffset } from "./SkyReturn";
 import React, { useRef, MutableRefObject, useEffect } from "react";
+import { pressureVertex, pressureFragment, dischargeVertex, dischargeFragment } from "./BurstShaders";
 import { sampleSea } from "./Swell";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
@@ -53,7 +54,11 @@ export function SunnySystem({
   })), []);
   const sprayObj = React.useMemo(() => new THREE.Object3D(), []);
   const blast=useRef<THREE.InstancedMesh>(null);
-  const blastPose=React.useMemo(()=>new THREE.Object3D(),[]);
+  const wakeFront=useRef<THREE.Mesh>(null);
+  const burstFx=React.useMemo(()=>({
+    age:{value:0}, uSeaTime:{value:0}, landed:{value:false}
+  }),[]);
+  const dischargeId=useRef(-Infinity);
   const jet = useRef<THREE.Group>(null);
   const pose = React.useMemo(()=>new THREE.Euler(0,0,0,"YXZ"),[]);
   const wind = useRef({ value: 0 });
@@ -108,7 +113,7 @@ export function SunnySystem({
   }, [scene, anisotropy, enableShadows]);
 
   useEffect(()=>{
-    void gl.compileAsync(scene,camera,world).catch(()=>{ /* renderer compiles on draw */ });
+    for(const object of [scene,wakeFront.current,blast.current,jet.current])if(object)void gl.compileAsync(object,camera,world).catch(()=>{ /* renderer compiles on draw */ });
   },[gl,camera,scene,world]);
 
   useFrame(({clock}, delta) => {
@@ -189,7 +194,7 @@ export function SunnySystem({
         smoothedSailing.current = 0;
         journeyManager.returnToOriginPending = false;
       }
-    } else if (performance.now()-journeyManager.burstAt < 2250) {
+    } else if (journeyManager.burstAge < 2.25) {
       smoothedSailing.current = journeyManager.flightPosition;
     } else if (journeyPhase === JourneyPhase.LEAVING_MIST) {
       smoothedSailing.current = targetSailing;
@@ -243,11 +248,16 @@ export function SunnySystem({
     const pitch =
       -(sea.dx * s + sea.dz * c) * .68 * pitchScale * motionMul;
 
-    const age = reducedMotion ? Infinity : (performance.now()-journeyManager.burstAt)/1000;
+    // Seconds relative to discharge. The first 300 ms charge in place.
+    const age = reducedMotion ? Infinity : journeyManager.burstAge;
+    const charging=age<0;
+    const charge=charging?THREE.MathUtils.smoothstep(age,-.3,0):0;
+    const shudder=charging?charge*Math.sin(96*age):0;
     const flight = THREE.MathUtils.clamp(age/2,0,1);
     const lift = 38 * 4*flight*(1-flight);
-    const splash = age>=2 && age<2.65 ? 1-(age-2)/.65 : 0;
+    const splash = age>=2 && age<3.18 ? 1-(age-2)/1.18 : 0;
     journeyManager.burstLift=lift;
+    shipRef.current.position.y += .12*shudder-.58*charge;
     shipRef.current.position.y += heave + lift;
     const sailing=skypieaMode==="descending" && !reducedMotion;
     const since=sailing?Math.max(0,returnTime(journeyManager.skypieaAscentProgress)-HANDOFF):0;
@@ -255,10 +265,10 @@ export function SunnySystem({
     shipRef.current.position.y+=1.45*rebound;
     snap.current.value=sailing?Math.sin(10*since)*Math.exp(-2.4*since):0;
     pose.set(pitch + .088*rebound - .32*Math.sin(2*Math.PI*flight),headingY,
-      roll + bankRoll + .12*Math.sin(Math.PI*flight));
+      roll + .027*shudder + bankRoll + .12*Math.sin(Math.PI*flight));
     shipRef.current.quaternion.setFromEuler(pose);
     if (jet.current) {
-      jet.current.visible=age<.58 && shouldBeVisible && !fullyObscuredInPrologue;
+      jet.current.visible=!charging && age<.58 && shouldBeVisible && !fullyObscuredInPrologue;
       if(jet.current.visible){
         jet.current.position.copy(shipRef.current.position);
         jet.current.quaternion.copy(shipRef.current.quaternion);
@@ -266,31 +276,29 @@ export function SunnySystem({
         jet.current.scale.setScalar(Math.sin(Math.PI*age/.58));
       }
     }
-    if(blast.current){
+    if(blast.current && wakeFront.current) {
+      const landing=splash>0;
+      const localAge=landing?age-2:age;
+      const active=(age<.86 || landing) && shouldBeVisible && !fullyObscuredInPrologue;
       const air=blast.current;
-      air.visible=(age<.86 || splash>0) && shouldBeVisible && !fullyObscuredInPrologue;
-      if(air.visible){
-        const landing=splash>0;
-        const u=landing?1-splash:age/.86;
+      const front=wakeFront.current;
+      air.visible=active;
+      front.visible=active && !charging && localAge<.9;
+      if(active) {
+        burstFx.age.value=localAge;
+        burstFx.uSeaTime.value=t;
+        burstFx.landed.value=landing;
         air.position.copy(shipRef.current.position);
-        air.quaternion.copy(shipRef.current.quaternion);
-        if(landing)air.rotation.set(0,headingY,0);
-        for(let i=0;i<air.count;i++){
-          const a=i*2.4,spoke=Math.sin(i*7.19);
-          const phase=Math.max(0,(u-.17*(1+spoke))/.83);
-          const spread=(landing?6:2)+phase*(12+3*spoke);
-          const radius=(.55+.35*Math.cos(i*5))*Math.sin(Math.PI*Math.min(1,phase));
-          if(landing){
-            blastPose.position.set(Math.cos(a)*spread,-2+phase*(1-phase)*(22+12*spoke),Math.sin(a)*spread);
-            blastPose.scale.set(radius*2,radius*3.8,radius*2);
-          }else{
-            blastPose.position.set(Math.cos(a)*spread,3+Math.sin(a)*spread,-12-phase*(27+13*spoke));
-            blastPose.scale.set(radius*2.2,radius*2.2,radius*6.2);
-          }
-          blastPose.updateMatrix();
-          air.setMatrixAt(i,blastPose.matrix);
+        air.rotation.set(0,headingY,0);
+        if(landing)air.position.y=sea.height-3;
+        else air.quaternion.copy(shipRef.current.quaternion);
+        // Two stationary impulses: one at the stern and one at touchdown.
+        const impulse=journeyManager.burstAt+(landing?1:0);
+        if(dischargeId.current!==impulse) {
+          dischargeId.current=impulse;
+          const offset=landing?0:-11;
+          front.position.set(x+s*offset,-2.72,z+c*offset);
         }
-        air.instanceMatrix.needsUpdate=true;
       }
     }
     // Sync shared ship state for Ocean wake & Skypiea ascent
@@ -350,9 +358,16 @@ export function SunnySystem({
 
   return (
     <group renderOrder={1000}>
-      <instancedMesh ref={blast} args={[undefined,undefined,86]} frustumCulled={false} visible={false}>
-        <icosahedronGeometry args={[1,1]}/>
-        <meshBasicMaterial color="#ddfaff" transparent opacity={.69} depthWrite={false} toneMapped={false}/>
+      <mesh ref={wakeFront} visible={false} frustumCulled={false}>
+        <ringGeometry args={[.65,1,enableParticles?96:48,4]} />
+        <shaderMaterial uniforms={burstFx} transparent side={THREE.DoubleSide}
+          forceSinglePass depthWrite={false} toneMapped={false}
+          vertexShader={pressureVertex} fragmentShader={pressureFragment}/>
+      </mesh>
+      <instancedMesh ref={blast} args={[undefined,undefined,enableParticles?112:48]} frustumCulled={false} visible={false}>
+        <planeGeometry args={[1,1]}/>
+        <shaderMaterial uniforms={burstFx} transparent depthWrite={false} toneMapped={false}
+          vertexShader={dischargeVertex} fragmentShader={dischargeFragment}/>
       </instancedMesh>
       <group ref={jet} visible={false}>
         {[1,.56].map((s,i)=><mesh key={i} rotation-x={-Math.PI/2} position={[0,2,-9*s]}>

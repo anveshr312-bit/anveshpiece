@@ -205,7 +205,7 @@ export function CameraSystem({
 
         const targetSailing = sailingProgressRef ? sailingProgressRef.current : 0;
         if(journeyManager.skypieaAscent==="swapping")smoothedSailingCam.current=targetSailing;
-        else if (performance.now()-journeyManager.burstAt < 2250) {
+        else if (journeyManager.burstAge < 2.25) {
           smoothedSailingCam.current = journeyManager.flightPosition;
         } else if (jPhase === JourneyPhase.LEAVING_MIST) {
           // Ensure camera starts mist-exit synced directly to the ship's departure coordinates
@@ -282,8 +282,32 @@ export function CameraSystem({
         _pos.add(turbulenceOffset.current);
       }
 
+      // A fixed harbor focus loses the Sunny as she leaves port. Keep the
+      // stern centered through discharge, then hand framing back to the quay.
+      const age=journeyManager.burstAge;
+      if(journeyManager.phase===JourneyPhase.EXPLORING && journeyManager.skypieaAscent==="idle"){
+        const departure=1-THREE.MathUtils.smoothstep(Math.min(lap,1-lap),.05,.08);
+        const follow=Math.max(departure,1-THREE.MathUtils.smoothstep(age,2.48,3.38));
+        const hull=journeyManager.shipPosition;
+        const dx=_pos.x-hull.x,dz=_pos.z-hull.z;
+        const from=Math.atan2(dx,dz);
+        const turn=journeyManager.shipHeading+Math.PI+.31-from;
+        const angle=from+follow*Math.atan2(Math.sin(turn),Math.cos(turn));
+        const radius=THREE.MathUtils.lerp(Math.hypot(dx,dz),88+portraitWeight*38,follow);
+        _pos.x=hull.x+Math.sin(angle)*radius;
+        _pos.z=hull.z+Math.cos(angle)*radius;
+        _pos.y=THREE.MathUtils.lerp(_pos.y,hull.y+21,follow);
+        _lookAt.lerp(_shipScratch.set(hull.x,hull.y+8,hull.z),follow);
+      }
       _lookAt.y += journeyManager.burstLift * .8;
       _pos.y += journeyManager.burstLift * .34;
+      const burstTime=journeyManager.burstAge;
+      const kick=reducedMotion || burstTime<0 || burstTime>.65
+        ? 0 : Math.exp(-7*burstTime);
+      if(kick>0) {
+        _pos.y+=kick*2.5*Math.cos(30*burstTime);
+        _lookAt.y-=kick*1.6;
+      }
 
       // Cinematic Skypiea sequence: stern tracking through a breaking wave -> dramatic upward Knock Up Stream tracking
       const skyState = journeyManager.skypieaAscent;
@@ -370,7 +394,7 @@ export function CameraSystem({
               THREE.MathUtils.smoothstep((spring.currentT - 0.5) * 2.0, 0.2, 0.95)
             )
           : BASE_FOV;
-      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42;
+      const burstFov = reducedMotion ? 0 : journeyManager.burstLift*.42+kick*10;
       const skyFov = skyState === "descending" && !reducedMotion ? 9*(1-THREE.MathUtils.smoothstep(journeyManager.skypieaAscentProgress,.8,1)) : skyState === "ascending" ? 14 * journeyManager.skypieaAscentProgress + 4 : skyState === "swapping" ? 5 : 0;
       const targetFOV = THREE.MathUtils.clamp(THREE.MathUtils.lerp(targetBaseFov,48+16*portraitWeight,homeBlend) + portraitVoyage*12 + velocityFov + burstFov + skyFov, BASE_FOV, MAX_DYNAMIC_FOV);
 

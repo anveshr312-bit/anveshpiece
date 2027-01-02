@@ -68,9 +68,11 @@ class JourneyController {
   public burstLift = 0;
   public burstFrom = 0;
   public burstTo = 0;
-  get inFlight() { return performance.now()-this.burstAt < 2000; }
+  // One clock for rail motion, hull lift, the camera and burst VFX.
+  get burstAge() { return (performance.now()-this.burstAt)/1000-.3; }
+  get inFlight() { return this.burstAge < 2; }
   get flightPosition() {
-    const u = Math.min(1,(performance.now()-this.burstAt)/2000);
+    const u = Math.max(0, Math.min(1,this.burstAge/2));
     return this.burstFrom+(this.burstTo-this.burstFrom)*u*u*(3-2*u);
   }
 

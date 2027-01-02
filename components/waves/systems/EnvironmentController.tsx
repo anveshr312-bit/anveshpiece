@@ -5,6 +5,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
 
+import { useGraphicsQuality } from "./GraphicsQuality";
+import { audioManager } from "@/lib/audio/AudioManager";
 import { HANDOFF, returnTime } from "./SkyReturn";
 import { journeyManager, JourneyPhase } from "./JourneyManager";
 
@@ -170,6 +172,8 @@ export function EnvironmentController({
   const sunTarget = useRef<THREE.Object3D | null>(null);
   const nextFlashAt = useRef(0);
   const flashAge = useRef(10);
+  const thunderDelay = useRef(0);
+  const {effectiveReducedMotion}=useGraphicsQuality();
 
   const currentPreset = useRef<LightingPreset>(createMutablePreset(SPACE_RIG));
 
@@ -271,20 +275,34 @@ export function EnvironmentController({
     const storm = daylight.storm.value = THREE.MathUtils.damp(daylight.storm.value, targetStorm, 2.2, dt);
 
     // Subtle rolling lightning flashes while inside the Skypiea storm
-    if (storm > 0.32 && journeyManager.skypieaAscent !== "descending") {
+    if (!effectiveReducedMotion && storm > .32 &&
+        journeyManager.skypieaAscent !== "descending" &&
+        journeyManager.skypieaAscent !== "island" &&
+        journeyManager.skypieaAscent !== "arrival") {
       const tNow = clock.elapsedTime;
       if (tNow >= nextFlashAt.current) {
         flashAge.current = 0;
+        // One distant rumble per strike. Delay scales with distance in metres.
+        thunderDelay.current=(285+128*Math.sin(tNow*2.3))/343;
         nextFlashAt.current = tNow + 3.2 + ((Math.sin(tNow * 19.7) * 0.5 + 0.5) * 4.5);
       } else {
         flashAge.current += dt;
       }
       const fa = flashAge.current;
-      const doublePulse = (fa < 0.08 ? 1 - fa / 0.08 : 0) + (fa > 0.14 && fa < 0.34 ? 0.65 * (1 - (fa - 0.14) / 0.20) : 0);
-      daylight.lightning.value = Math.min(1, doublePulse) * storm;
+      if(thunderDelay.current>0 && fa>=thunderDelay.current) {
+        thunderDelay.current=0;
+        audioManager.playSfx("thunder");
+      }
+      // Fast return stroke and a slower glow in the clouds, sharing the same
+      // illumination signal as the ocean and ship. Never flash a fullscreen quad.
+      const stroke=Math.exp(-fa/.052)+(fa>.156?.59*Math.exp(- (fa-.156)/.058):0);
+      const glow=.31*(1-Math.exp(-fa*25))*Math.exp(-fa/.44);
+      daylight.lightning.value = Math.min(1,stroke+glow)*storm;
     } else {
       daylight.lightning.value = THREE.MathUtils.damp(daylight.lightning.value, 0, 10, dt);
       nextFlashAt.current = clock.elapsedTime + 1.8;
+      thunderDelay.current=0;
+      flashAge.current=10;
     }
 
     daylight.direction.value.copy(afternoon).lerp(evening,amount).normalize();
@@ -307,7 +325,7 @@ export function EnvironmentController({
     const flash = daylight.lightning.value;
     if (ambientRef.current) {
       ambientRef.current.intensity = THREE.MathUtils.lerp(c.ambientIntensity, 0.22, storm) + flash * 0.65;
-      ambientRef.current.color.copy(c.ambientColor).lerp(stormSky, storm);
+      ambientRef.current.color.copy(c.ambientColor).lerp(stormSky, storm).lerp(stormSun, flash*.58);
     }
     if (dirRef.current) {
       dirRef.current.intensity = THREE.MathUtils.lerp(c.dirIntensity, 1.05, storm) + flash * 2.2;
@@ -327,7 +345,7 @@ export function EnvironmentController({
     }
     if (hemiRef.current) {
       hemiRef.current.intensity = THREE.MathUtils.lerp(c.hemiIntensity, 0.34, storm) + flash * 0.5;
-      hemiRef.current.color.copy(c.hemiSkyColor).lerp(stormSky, storm);
+      hemiRef.current.color.copy(c.hemiSkyColor).lerp(stormSky, storm).lerp(stormSun, flash*.55);
       hemiRef.current.groundColor.copy(c.hemiGroundColor).lerp(stormGround, storm);
     }
   });

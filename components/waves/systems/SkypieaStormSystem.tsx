@@ -194,10 +194,14 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
     const pos = new Float32Array(RAIN_COUNT * 2 * 3);
     const data = new Float32Array(RAIN_COUNT * 4);
     for (let i = 0; i < RAIN_COUNT; i++) {
-      const rx = (Math.random() - 0.5) * 190;
-      const ry = Math.random() * 120 - 15;
-      const rz = (Math.random() - 0.5) * 190;
-      const speed = 75 + Math.random() * 45;
+      // Three depth bands share one draw and one particle budget.
+      const band=i%3;
+      const angle=i*2.39996323;
+      const radius=8+band*35+(i*.754878%1)*32;
+      const rx=Math.cos(angle)*radius;
+      const ry=(i*.618034%1)*145-35;
+      const rz=Math.sin(angle)*radius;
+      const speed=124-band*24+13*(i*.412215%1);
       data[i * 4] = rx;
       data[i * 4 + 1] = ry;
       data[i * 4 + 2] = rz;
@@ -240,15 +244,15 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
     const attr = geo.getAttribute("position") as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
     for (let i = 0; i < RAIN_COUNT; i++) {
-      let x = seeds[i * 4];
-      let y = seeds[i * 4 + 1] - (seeds[i * 4 + 3]-fallSpeed*66) * dt;
-      let z = seeds[i * 4 + 2];
-      x -= 14 * dt;
-      if(y>111)y=-35;
+      const band=i%3;
+      const speed=seeds[i*4+3];
+      const shear=20-band*4;
+      let x = seeds[i * 4]-shear*dt;
+      let y = seeds[i * 4 + 1] - (speed-fallSpeed*66) * dt;
+      const z = seeds[i * 4 + 2];
       if (y < -35) {
-        y = 85 + Math.random() * 25;
-        x = (Math.random() - 0.5) * 190;
-        z = (Math.random() - 0.5) * 190;
+        y+=145;
+        x+=145*shear/speed;
       }
       seeds[i * 4] = x;
       seeds[i * 4 + 1] = y;
@@ -257,8 +261,8 @@ function StormRain({ reducedMotion }: { reducedMotion: boolean }) {
       arr[o] = x;
       arr[o + 1] = y;
       arr[o + 2] = z;
-      arr[o + 3] = x - 0.8;
-      arr[o + 4] = y - (2.3+(i%7)*.48)*(1-1.75*fallSpeed);
+      arr[o + 3] = x - (.94-.22*band);
+      arr[o + 4] = y - (5.2-1.65*band+(i%7)*.19)*(1-1.75*fallSpeed);
       arr[o + 5] = z - 0.3;
     }
     attr.needsUpdate = true;
