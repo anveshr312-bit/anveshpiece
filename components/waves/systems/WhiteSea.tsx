@@ -1,3 +1,4 @@
+import { islandClouds } from "./IslandClouds";
 import { makeDeck } from "./CloudDeck";
 import { cloudLanding, streamBody } from "./Ascent";
 import { assetPath } from "@/lib/assetPath";
@@ -300,6 +301,8 @@ function buildScene(source: T.Group, low: boolean) {
   const still=new T.WebGLRenderTarget(1,1);
   // Replay depth too, so the live sea cannot cover the trees or mountain.
   still.depthTexture=new T.DepthTexture(1,1);
+  const banks=islandClouds(deck.map,still.depthTexture,low);
+  scene.add(banks.mesh);
   const plate=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms:{colour:{value:still.texture},depthMap:{value:still.depthTexture}},
     vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
@@ -459,6 +462,7 @@ function buildScene(source: T.Group, low: boolean) {
     const hold=gl.capabilities.isWebGL2 && land && journeyManager.skypieaAscent==="island";
     const w=Math.min(low?960:1920,gl.domElement.width);
     const h=Math.max(1,Math.round(w/aspect));
+    banks.mesh.visible=false;
     if(hold && land){
       if(!cached || still.width!==w || still.height!==h){
         still.setSize(w,h);
@@ -477,6 +481,9 @@ function buildScene(source: T.Group, low: boolean) {
       sky.visible=false;
       land.visible=false;
     }else cached=false;
+    banks.mesh.visible=wide && !!land;
+    banks.uniforms.useDepth.value=!!hold;
+    banks.uniforms.clock.value=holdPose?17:t;
     gl.render(scene,camera);
     if(hold && land){
       plate.visible=false;
