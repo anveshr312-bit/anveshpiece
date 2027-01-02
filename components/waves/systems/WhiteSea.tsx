@@ -1,3 +1,4 @@
+import { makeDeck } from "./CloudDeck";
 import { assetPath } from "@/lib/assetPath";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -273,6 +274,7 @@ function makeSkyTitle(){
 }
 
 function buildScene(source: T.Group, low: boolean) {
+  const deck=makeDeck(low);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(38,1,.015,180);
   const title=makeSkyTitle();
@@ -482,6 +484,7 @@ function buildScene(source: T.Group, low: boolean) {
     }
   }
   function dispose(){
+    deck.dispose();
     still.dispose();
     title.mesh.material.map?.dispose();
     land?.removeFromParent();
@@ -509,7 +512,7 @@ function buildScene(source: T.Group, low: boolean) {
     }
     await gl.compileAsync(scene,camera).catch(()=>{});
   }
-  return {draw,dispose,ship,prime,warm:(gl:T.WebGLRenderer)=>gl.compileAsync(scene,camera).catch(()=>{})};
+  return {draw,dispose,ship,prime,deck,warm:(gl:T.WebGLRenderer)=>Promise.allSettled([gl.compileAsync(scene,camera),deck.warm(gl)])};
 }
 
 // Take over just the final render pass. The original world, GL context and cached GLB stay mounted.
@@ -578,5 +581,11 @@ export function WhiteSea({source,reduced,passenger,onReady}:{onReady:()=>void;so
       if(elapsed.current>=duration)journeyManager.reachSkyIsland();
     }
   },2);
+  useFrame(({gl})=>{
+    const phase=journeyManager.skypieaAscent,u=journeyManager.skypieaAscentProgress;
+    if(phase==="ascending")shot.deck.draw(gl,(u-1)*(reduced?1.9:7.6),false,reduced);
+    if(phase==="arrival")shot.deck.draw(gl,elapsed.current,false,reduced);
+    if(phase==="descending")shot.deck.draw(gl,reduced?(u-.5)*2:returnTime(u),true,reduced);
+  },3);
   return null;
 }
