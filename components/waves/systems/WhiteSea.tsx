@@ -341,30 +341,7 @@ function buildScene(source: T.Group, low: boolean) {
   scene.add(sea.group,spray);
   let land:T.Group|undefined;
   const target=new T.Vector3();
-  function draw(gl:T.WebGLRenderer,aspect:number,t:number,holdPose=false) {
-    time.value=t;
-    camera.aspect=aspect;
-    const wide=t>=10;
-    const portrait=1-smooth(aspect,.56,1.35);
-
-
-    const u=smooth(t,10,16.8);
-    const settle=1-smooth(t,.27,1.84);
-    const bob=Math.sin(t*2)*.06;
-    const plunge=settle*cloudLanding(t,streamBody.v);
-    ship.position.y=(wide?.032:.034)+bob*.66+plunge;
-    ship.rotation.set(-.17*settle+.032*Math.sin(t*1.7),0,.038*Math.sin(t*1.3));
-    ship.visible=true;
-    fabricTone.forEach((original,material)=>{
-      material.color.copy(original);
-      if(wide)material.color.multiplyScalar(.57);
-    });
-    ship.scale.setScalar(wide?.56:1);
-    ship.position.x=wide?T.MathUtils.lerp(-3.23,-.57,portrait):0;
-    ship.position.z=wide?17.68+u*.32-portrait*1.55:0;
-    if(wide)ship.rotation.y=.68;
-    scene.fog!.color.set(wide?0xd7e8ef:0xfff3d9);
-    (scene.fog as T.FogExp2).density=wide?.016:.019;
+  function installIsland(){
     if(!land && islandSource){
       // Only clone transforms. The loader owns the original textures and meshes.
       land=islandSource.clone(true);
@@ -398,8 +375,33 @@ function buildScene(source: T.Group, low: boolean) {
         mesh.material=Array.isArray(mesh.material)?mesh.material.map(shade):shade(mesh.material);
       });
       scene.add(land);
-      void gl.compileAsync(land,camera,scene).catch(()=>{ /* compile on first draw */ });
     }
+  }
+
+  function draw(gl:T.WebGLRenderer,aspect:number,t:number,holdPose=false) {
+    time.value=t;
+    camera.aspect=aspect;
+    const wide=t>=10;
+    const portrait=1-smooth(aspect,.56,1.35);
+
+
+    const u=smooth(t,10,16.8);
+    const settle=1-smooth(t,.27,1.84);
+    const bob=Math.sin(t*2)*.06;
+    const plunge=settle*cloudLanding(t,streamBody.v);
+    ship.position.y=(wide?.032:.034)+bob*.66+plunge;
+    ship.rotation.set(-.17*settle+.032*Math.sin(t*1.7),0,.038*Math.sin(t*1.3));
+    ship.visible=true;
+    fabricTone.forEach((original,material)=>{
+      material.color.copy(original);
+      if(wide)material.color.multiplyScalar(.57);
+    });
+    ship.scale.setScalar(wide?.56:1);
+    ship.position.x=wide?T.MathUtils.lerp(-3.23,-.57,portrait):0;
+    ship.position.z=wide?17.68+u*.32-portrait*1.55:0;
+    if(wide)ship.rotation.y=.68;
+    scene.fog!.color.set(wide?0xd7e8ef:0xfff3d9);
+    (scene.fog as T.FogExp2).density=wide?.016:.019;
     if(land)land.visible=wide;
     const set=(x:number,y:number,z:number,tx:number,ty:number,tz:number,fov:number)=>{
       camera.position.set(x,y,z);
@@ -506,6 +508,26 @@ function buildScene(source: T.Group, low: boolean) {
     });
     assets.forEach(a=>a.dispose());
   }
+  async function prepareIsland(gl:T.WebGLRenderer,passenger?:T.Group|null){
+    installIsland();
+    // The passenger normally belongs to the lens scene. Compile it under
+    // the White Sea lights and fog without attaching it to the ship yet.
+    const jobs=[gl.compileAsync(scene,camera)];
+    if(passenger) jobs.push(gl.compileAsync(passenger,camera,scene));
+    await Promise.allSettled(jobs);
+    // A render target uses linear output, including the cached island plate.
+    const scratch=new T.WebGLRenderTarget(1,1);
+    const previous=gl.getRenderTarget();
+    let ready:Promise<unknown>;
+    try{
+      gl.setRenderTarget(scratch);
+      ready=gl.compileAsync(scene,camera);
+    }finally{
+      gl.setRenderTarget(previous);
+      scratch.dispose();
+    }
+    await ready.catch(()=>{ /* first draw remains a fallback */ });
+  }
   async function prime(gl:T.WebGLRenderer){
     // Render both views privately to force lazy VAO, texture and shader setup.
     const scratch=new T.WebGLRenderTarget(64,36);
@@ -520,7 +542,7 @@ function buildScene(source: T.Group, low: boolean) {
     }
     await gl.compileAsync(scene,camera).catch(()=>{});
   }
-  return {draw,dispose,ship,prime,deck,warm:(gl:T.WebGLRenderer)=>Promise.allSettled([gl.compileAsync(scene,camera),deck.warm(gl)])};
+  return {draw,dispose,ship,prime,prepareIsland,deck,warm:(gl:T.WebGLRenderer)=>Promise.allSettled([gl.compileAsync(scene,camera),deck.warm(gl)])};
 }
 
 // Take over just the final render pass. The original world, GL context and cached GLB stay mounted.
@@ -545,11 +567,12 @@ export function WhiteSea({source,reduced,passenger,onReady}:{onReady:()=>void;so
         }
       });
       const queue=Array.from(maps);
+      const variants=warm.then(()=>cancelled ? undefined : shot.prepareIsland(glContext,passenger?.current));
       function upload(){
         const map=queue.pop();
         if(cancelled)return;
         if(!map){
-          void warm.then(async()=>{
+          void variants.then(async()=>{
             if(cancelled)return;
             await shot.prime(glContext);
             if(!cancelled)onReady();
@@ -562,7 +585,7 @@ export function WhiteSea({source,reduced,passenger,onReady}:{onReady:()=>void;so
       frame=requestAnimationFrame(upload);
     });
     return ()=>{cancelled=true;cancelAnimationFrame(frame);shot.dispose();};
-  },[shot,glContext,onReady]);
+  },[shot,glContext,onReady,passenger]);
   useFrame(({gl,size,scene,camera},delta)=>{
     const phase=journeyManager.skypieaAscent;
     if(phase==="ascending" || phase==="swapping" || phase==="preparing"){gl.render(scene,camera);return;}

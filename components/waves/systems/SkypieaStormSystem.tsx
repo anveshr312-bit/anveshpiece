@@ -410,8 +410,19 @@ function GoingMerryActor({ reduced }: { reduced: boolean }) {
     const preview=new THREE.Scene();
     preview.add(merryClone.clone(true));
     merryClone.traverse(o=>{if(o instanceof THREE.Mesh && o.material.map)gl.initTexture(o.material.map);});
-    hullReady.current=Promise.allSettled([preview,breakerRef.current,geyserRef.current,boilRef.current,sprayRefPoints.current]
-      .map(o=>o && gl.compileAsync(o,camera,world)));
+    const passes=[preview,breakerRef.current,geyserRef.current,boilRef.current,sprayRefPoints.current];
+    const compile=()=>Promise.allSettled(passes.map(o=>o && gl.compileAsync(o,camera,world)));
+    // Water first sees the Merry shortly before touchdown. Prepare its
+    // linear-output mirror variant too, then restore the canvas immediately.
+    const mirror=new THREE.WebGLRenderTarget(1,1);
+    const previous=gl.getRenderTarget();
+    try{
+      gl.setRenderTarget(mirror);
+      hullReady.current=compile().then(compile);
+    }finally{
+      gl.setRenderTarget(previous);
+      mirror.dispose();
+    }
   },[gl,camera,world,merryClone]);
   const elapsedRef = useRef(0);
   const prevStateRef = useRef<string>("idle");
