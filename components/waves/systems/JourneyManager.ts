@@ -112,6 +112,7 @@ class JourneyController {
   public shadersReady = false;
   public webglError: string | null = null;
   public introSkipped = false;
+  public menuPresented = false;
 
   // Cooldown map so dismissed encounters never immediately retrigger
   private encounterCooldowns = new Map<string, number>();

@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from "react"
 import { useMenuNavigation } from "@/hooks/useMenuNavigation";
 import { useGraphicsQuality } from "@/hooks/useGraphicsSettings";
 import { useMobileViewport } from "@/hooks/useMobileViewport";
-import { useOrientationPaused } from "@/components/waves/systems/JourneyManager";
+import { journeyManager, useOrientationPaused } from "@/components/waves/systems/JourneyManager";
 import { audioManager } from "@/lib/audio/AudioManager";
 import { MenuItem } from "./MenuItem";
 import { MenuCursor } from "./MenuCursor";
@@ -51,6 +51,10 @@ export function MainMenu({
   const [entered, setEntered] = useState(false);
   const [confirmingAction, setConfirmingAction] = useState<MenuActionId | null>(null);
   const [cursorY, setCursorY] = useState(28);
+
+  useEffect(() => {
+    if (isOpen && entered) journeyManager.menuPresented = true;
+  }, [isOpen,entered]);
 
   const listRef = useRef<HTMLUListElement>(null);
   const rowOffsetsRef = useRef<number[]>([]);

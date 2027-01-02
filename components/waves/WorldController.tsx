@@ -76,8 +76,9 @@ export function WorldController({
   useFrame(() => {
     // Keep the full fly-through intact. On a skip the menu gets the
     // first paint before Foosha and its flock start sharing bandwidth.
-    if (!sceneryEnabled && (journeyManager.phase !== JourneyPhase.LOADING_DESCENT ||
-        (!journeyManager.introSkipped && progressRef.current > .08))) {
+    if (!sceneryEnabled && (journeyManager.phase !== JourneyPhase.MAIN_MENU || journeyManager.menuPresented) &&
+        (journeyManager.phase !== JourneyPhase.LOADING_DESCENT ||
+         (!journeyManager.introSkipped && progressRef.current > .08))) {
       setSceneryEnabled(true);
     }
     const info = computeWorldPhase(progressRef.current, isFreeRoam);
