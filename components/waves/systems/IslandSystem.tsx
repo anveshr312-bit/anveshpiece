@@ -1241,13 +1241,21 @@ function Nearby({spot,phase,quality,still,assetTier}:{
   spot:Spot;phase:MutableRefObject<PhaseInfo>;quality:QualityBudget;still:boolean;assetTier:string;
 }) {
   const [lod,setLod]=useState(0);
+  const exitProgress=useRef<number | null>(null);
 
   useFrame(({camera})=>{
     // Never load intermediate ports on a Log Pose jump or behind the White Sea.
     const sky=journeyManager.skypieaAscent;
     if(sky!=="idle"){
+      exitProgress.current=journeyManager.sailingProgress;
       if(lod!==0)setLod(0);
       return;
+    }
+    // The chase camera swings past neighboring ports on landing. Do not
+    // fetch a port for that transient view. Resume on actual voyage input.
+    if(exitProgress.current!==null){
+      if(Math.abs(journeyManager.sailingProgress-exitProgress.current)<.0001)return;
+      exitProgress.current=null;
     }
     const d=Math.hypot(camera.position.x-spot.x,camera.position.z-spot.z);
     const active=isPhaseAtLeast(phase.current.phase,WorldPhase.BREAKTHROUGH);

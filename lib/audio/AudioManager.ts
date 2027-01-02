@@ -65,6 +65,11 @@ class GameAudioManager {
   private fadeFrame = 0;
   private skyMusic: HTMLAudioElement | null = null;
   private voyageLayer: "sea"|"storm"|"hush"|"launch"|"arrival"|"island"|"return" = "sea";
+  public prepareDescent() {
+    // All descent sounds use Web Audio, including the spray and balloon.
+    if (!this.settings.muted && this.ctx) this.getNoiseBuffer(this.ctx);
+  }
+
   public prepareSkyAudio(){
     if(this.skyMusic || this.settings.muted)return;
     this.skyMusic=new Audio();

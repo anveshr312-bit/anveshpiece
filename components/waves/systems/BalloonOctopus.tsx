@@ -6,7 +6,8 @@ import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { journeyManager } from "./JourneyManager";
+import { warmActor } from "./WarmActor";
+import { journeyManager, useSkypieaAscent } from "./JourneyManager";
 
 import { AirFlight, makeExhaust, makeWhip } from "./AirFlight";
 import { glassContact } from "./GlassContact";
@@ -89,6 +90,17 @@ export function BalloonOctopus({merry,passenger}:{
     const restore=focus.prepare(glContext,mainCamera);
     return ()=>{restore();dynamics.voice?.dispose();dynamics.plume.dispose();passenger.current=null;actor.removeFromParent();cups.dispose();focus.dispose();mixer.stopAllAction();mixer.uncacheRoot(actor);};
   },[actor,animations,cups,focus,mixer,glContext,mainCamera,passenger,dynamics]);
+
+  const skyPhase = useSkypieaAscent();
+  useEffect(() => {
+    if (skyPhase !== "island") return;
+    // Already downloaded for the entrance. Use the actual lens lighting.
+    audioManager.prepareDescent();
+    let cancelled = false;
+    void warmActor(glContext, actor, focus.close, () => cancelled)
+      .catch(error => console.warn("Lens warm-up fell back to first draw", error));
+    return () => { cancelled = true; };
+  }, [skyPhase, glContext, actor, focus]);
 
   // Flight and impact share the descent clock.
   useFrame(({gl,camera,scene,clock})=>{

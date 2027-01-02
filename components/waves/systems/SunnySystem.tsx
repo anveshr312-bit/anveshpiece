@@ -9,7 +9,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { PhaseInfo, WorldPhase } from "./WorldPhase";
-import { journeyManager, JourneyPhase } from "./JourneyManager";
+import { warmActor } from "./WarmActor";
+import { journeyManager, JourneyPhase, useSkypieaAscent } from "./JourneyManager";
 import { getShipWorldTransform } from "./WorldTrajectory";
 
 // Local Draco decoder — zero external gstatic network fetch
@@ -115,6 +116,18 @@ export function SunnySystem({
   useEffect(()=>{
     for(const object of [scene,wakeFront.current,blast.current,jet.current])if(object)void gl.compileAsync(object,camera,world).catch(()=>{ /* renderer compiles on draw */ });
   },[gl,camera,scene,world]);
+
+  // The Sunny is already resident from the menu. Reuse that GLTF.
+  const skyPhase = useSkypieaAscent();
+  useEffect(() => {
+    if (skyPhase !== "island") return;
+    let cancelled = false;
+    const frame = requestAnimationFrame(() => {
+      void warmActor(gl, scene, world, () => cancelled).catch(error =>
+        console.warn("Sunny warm-up fell back to first draw", error));
+    });
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
+  }, [skyPhase, gl, scene, world]);
 
   useFrame(({clock}, delta) => {
     if (!shipRef.current) return;
